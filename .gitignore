@@ -1,0 +1,11 @@
+.ipynb
+__pycache__
+.venv*/
+*.egg-info/
+build/
+dist/
+.env
+.env.*
+!.env.example
+data/
+.codex

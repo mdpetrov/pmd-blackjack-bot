@@ -1,0 +1,346 @@
+# Blackjack trainer
+
+Python 3.12+ blackjack decision training. The theory and exercises use independent,
+infinite-deck draws. No third-party packages are required for terminal practice.
+
+## Telegram bot
+
+The bot provides long-polling startup, a main menu, saved table rules, reset/back
+navigation, help, and decision practice. Game and EV-table buttons currently
+explain their upcoming functionality. Unanswered practice questions include a
+Pillow-rendered card image plus full text and controls. Existing CLI modes remain
+available and continue using text cards.
+
+Use a Linux/WSL virtual environment (keep it separate from a Windows environment):
+
+```bash
+python3 -m venv .venv-bot-wsl
+source .venv-bot-wsl/bin/activate
+python -m pip install -e '.[telegram]'
+python -m blackjack_trainer bot --check
+```
+
+`--check` initializes the estimation-cache database and builds the bot dispatcher
+without contacting Telegram or requiring a token. On the server, keep code,
+configuration, secrets, and runtime data in separate locations:
+
+```text
+/etc/blackjack-trainer/bot.toml                  # Configuration: paths only
+/etc/blackjack-trainer/secrets/telegram-token    # One line: the bot token
+/var/lib/blackjack-trainer/users/                # User JSON documents
+/var/cache/blackjack-trainer/estimations.sqlite3 # Estimation cache only
+```
+
+Copy `config.example.toml` to your server configuration location and adjust the
+paths. Create the token file separately with the token supplied by BotFather.
+Make it readable only by the account running the bot (for example, file mode
+`600` and a private secrets directory). The application never creates, rewrites,
+or copies the token file into configuration, JSON user documents, or SQLite.
+
+```bash
+python -m blackjack_trainer bot --config /etc/blackjack-trainer/bot.toml --check
+python -m blackjack_trainer bot --config /etc/blackjack-trainer/bot.toml
+```
+
+The config contains a `[paths]` table with `token_file`, `users_dir`, and
+`cache_db`. Relative paths are resolved from the config file's directory, making
+server startup independent of the working directory. You can also select the
+config with `BLACKJACK_CONFIG` instead of `--config`.
+
+Each individual path can be overridden: command-line flags `--token-file`,
+`--users-dir`, and `--cache-db` take precedence over `TELEGRAM_BOT_TOKEN_FILE`,
+`BLACKJACK_USERS_DIR`, and `BLACKJACK_CACHE_DB`, which take precedence over TOML.
+CLI/environment relative paths resolve from the working directory. For local
+development, `--data-dir` or `BLACKJACK_DATA_DIR` supplies a fallback base only for
+unspecified user/cache paths; its default is `data`. A configured token file must
+be readable and contain one token; errors never fall back to another source.
+`--check` does not read the token file. The old `TELEGRAM_BOT_TOKEN` environment
+value remains a development fallback only when no token file is configured.
+
+The application does not automatically load `.env` files. `.env.example`
+documents path variables without containing a token. Keep runtime JSON private
+to the bot and run only one bot process against it. Long polling does not require
+a public URL. Use Ctrl+C to stop.
+
+In a private bot chat, use `/start` or `/menu`, `/practice`, `/settings`, `/help`, and `/cancel`.
+Settings are paginated; choose a field, select a preset or send a custom value.
+Successful edits save automatically. `/cancel` leaves the edit without changing
+its value. Rules are defaults for future sessions; deck count affects only finite
+gameplay. Insurance/even money are disabled and bankroll/bet amounts are not user
+settings. English wording lives in `telegram/locales/en.json` for later translation.
+
+### Telegram practice
+
+Open Practice or `/practice`, then start a balanced or random session. Balanced
+visits hard hands, soft hands, and pairs once in every three questions; random
+uses independent infinite-deck card draws. Each question shows two player cards,
+one dealer upcard, a card-image preview, a rule summary, and only its legal action buttons. You can
+also type an action's English name. No chips or full hands are played out.
+
+After answering, the bot displays the optimal action(s), every legal action's
+EV as a percentage of the original wager, and the EV loss in percentage points.
+Numerical ties are accepted. It keeps the session's correct/answered counts,
+accuracy, and average EV loss. Next question advances only after an answer.
+
+Each new unanswered question is delivered as an image followed by its full text
+and action buttons. Feedback updates the text controls, keeping the card image
+above it. Next question creates a fresh image/control pair. This avoids photo
+caption limits without truncating rules or EV feedback. Images are rendered off
+the async event loop; no images or Telegram objects are stored in user JSON or
+the estimation database. Resume recreates an unanswered question's image from
+its saved public values. Feedback can also be resumed as a complete text screen.
+
+The current question, revealed feedback, score, generator position and rules
+snapshot are saved in the user's JSON document. Returning to the menu or
+restarting the bot pauses practice; Practice resumes the same exercise or
+feedback. New session opens balanced/random choices and explicitly resets the
+session score. Settings changes apply when a new session starts; they do not
+change the active question or session rules.
+
+The bot reuses the CLI's generator and grading functions. Cache misses run in a
+bounded pool of two processes; identical in-flight calculations share work and
+completed action EVs are reused from SQLite across users/restarts. The event
+loop remains available to other users. Solutions are not shown before an answer.
+Stale/duplicate buttons cannot grade twice or skip questions. A calculation or
+failed atomic save leaves the previous saved session available to retry/resume.
+
+The local default layout (server paths can be configured independently) is:
+
+```text
+data/
+  users/<telegram-user-id>.json   # Settings, navigation, pending edit, practice state
+  cache/estimations.sqlite3       # Reusable estimation results only
+```
+
+User documents are loaded on demand, updated under a per-user lock, and written
+as complete snapshots using a flushed temporary file and atomic replacement.
+No user/session state is stored in SQL or kept in a long-lived in-memory cache.
+Pending settings edits survive a restart. Buttons contain a document revision;
+duplicate/stale presses refresh the screen instead of reapplying a change.
+Corrupt or unsupported JSON files are reported without silently resetting them.
+Schema version 2 uses explicit enum strings, arrays, and exact fraction objects.
+Existing version-1 settings are read without resetting or rewriting them; the
+next accepted change writes version 2 with an optional practice snapshot.
+Future saved game states will also use JSON, including private shoe/dealer data.
+Game-state persistence itself belongs to the later simulator integration step.
+
+Telegram practice uses the asynchronous SQLite estimation cache; existing
+theory/CLI calculations continue using their current in-memory caches. Other
+bot modes can reuse results by kind, normalized rules, request, and engine version.
+Deck count is excluded because theoretical estimates use infinite decks. Cache
+numeric results separately from request-specific display rules, and increment
+`ESTIMATION_ENGINE_VERSION` when numerical behavior changes. Back up user/state
+JSON; estimation-cache data can be regenerated.
+
+## Offline card-image previews
+
+No live bot, token, or database is required to inspect the card renderer:
+
+```bash
+python -m pip install -e '.[rendering]'
+python -m blackjack_trainer render-cards --player A,6 --dealer 10 --output data/previews/practice-soft.png
+python -m blackjack_trainer render-cards --player 8,8 --dealer 'A,?' --output data/previews/pair-and-back.png
+python -m blackjack_trainer render-cards --player 8,3 --player 8,10 --dealer '6,?' --output data/previews/split-hands.png
+```
+
+Repeat `--player` for additional hands (up to 12). Use `A` or `11` for an ace and
+`?` for a face-down card; other values are 2-10. The shared card model does not
+retain suits or distinguish J/Q/K, so the artwork faithfully displays values
+rather than inventing physical card identities. A practice image has exactly
+one dealer upcard and never shows a dealer total. Hidden cards also suppress
+totals. Soft player totals retain the `7/17` notation.
+
+The renderer draws cream card faces on a green table and uses Pillow's bundled
+font, requiring no external card-image set or OS-specific font files. It produces
+1080-pixel-wide PNGs with adaptive layouts, fitted long labels, and bounded font
+and card-face caches. `CardRow`, `CardTable`, and `render_card_table` live in
+`presentation/card_png.py` independently of game logic and Telegram. The
+`telegram` installation extra includes Pillow; `rendering` installs only image
+support. Ordinary text CLI use still requires no optional dependencies.
+
+## Run in Linux / WSL
+
+From the project directory:
+
+```bash
+PYTHONPATH=src python3 -m blackjack_trainer
+```
+
+For this Windows checkout, the WSL directory is:
+
+```bash
+cd "/mnt/c/My Documents/University/Python/pmd_blackjack_bot"
+PYTHONPATH=src python3 -m blackjack_trainer --questions 20 --mode balanced
+```
+
+Balanced mode visits hard hands, soft hands, and pairs once in every three
+exercises. Random mode draws card values with infinite-deck probabilities and
+omits player naturals. A seed makes the generated situations reproducible:
+
+```bash
+PYTHONPATH=src python3 -m blackjack_trainer --mode random --questions 10 --seed 42
+```
+
+Each exercise shows two player cards, one dealer upcard, and the legal actions.
+Enter an action number or its full name. After answering, you see the optimal
+action(s), all action EVs, and the EV lost by your choice. Numerically tied optimal
+actions are accepted. Enter `q` to quit; EOF and Ctrl+C also finish cleanly.
+
+Before practice, a settings menu starts from `DEFAULT_RULES`. Select a setting's
+number, enter a new value, then press Enter or `s` to start. Use `r` to reset or
+`q` to cancel. The menu supports dealer procedure/soft 17, blackjack-loss policy,
+payout, doubling, splitting, and surrender rules. Edits are validated and apply
+only to the new session; preferences are not yet saved between launches.
+Deck count, insurance, and even money are not part of this theoretical practice.
+
+Skip the menu for scripts or to use defaults immediately:
+
+```bash
+PYTHONPATH=src python3 -m blackjack_trainer practice --defaults --questions 10
+```
+
+The CLI prints the active rules before the first exercise. An ace is
+shown as `A`; all ten-value ranks are shown as `10`. Peek games assume a negative
+dealer check at normal player decisions. Early-surrender timing is handled by
+the theory engine. There are no pictures, wagers to manage, or hand play-outs.
+
+Session progress currently lives in memory and resets when the process exits.
+The practice service returns structured exercise/feedback data, separate from
+CLI formatting, so a future Telegram adapter can reuse it. Exercises have IDs;
+stale answers are rejected, and repeated identical submissions do not count twice.
+
+## Finite-shoe game simulator
+
+```bash
+PYTHONPATH=src python3 -m blackjack_trainer game
+PYTHONPATH=src python3 -m blackjack_trainer game --defaults --seed 42 --rounds 10
+PYTHONPATH=src python3 -m blackjack_trainer game --defaults --hands 3
+```
+
+The game settings menu includes deck count (default 6) and the existing dealer,
+payout, doubling, splitting, and surrender rules. Insurance and even money are
+always disabled. Settings affect this game session only.
+
+Start with $200 and place a fixed $10 bet per base hand each round. Play 1–3
+base hands against one dealer; the default is 1. Before dealing, enter `hands 2`
+or `hands 3` (or `hands 1` to return to one hand). The count remains selected
+until changed between rounds; `--hands N` sets the initial count. It cannot be
+changed during a round.
+
+Each base hand has its own `Maximum split hands` allowance. Three base hands
+with a limit of four can produce twelve hands; every base and split hand has
+its own wager. Multi-hand output identifies each hand's base position. Initial
+cards are dealt in two passes: one per base hand, dealer upcard, a second per
+base hand, then the dealer's hole card if applicable. Player decisions proceed
+left to right. Naturals finish automatically while other hands keep playing.
+Early surrender is chosen independently for each eligible base hand before
+the common dealer peek. Dealer-blackjack liability tracks one original wager
+per base hand, including its split descendants.
+
+Legal doubles/splits
+require enough available money to cover their additional wagers. Before the next
+round, a bankroll below $10 receives another $200, preserving any remainder.
+If the bankroll is at least $10 but cannot fund all selected base hands, choose
+fewer hands before dealing; no bets or cards are taken for the rejected round.
+Money is accounted with Decimal and payouts round to cents using ROUND_HALF_UP.
+These developer-controlled amounts live in `game/models.py`'s `GameEconomy`;
+they are not editable in the player menu.
+
+Press Enter to deal, then enter an action number/name. Early surrender has an
+explicit continue/surrender choice before a dealer peek. Dealer hole cards stay
+hidden until settlement. After each split, both new hands immediately receive
+one card, left hand first. Player decisions then proceed left to right.
+Results show each wager, return, and net.
+
+The CLI pauses one second between action updates, dealer hole-card revelation,
+and each dealer draw. Each dealer update shows its score (for example 7/17).
+The shoe count appears once at the beginning of each round, before that round's
+cards are dealt, and counts only cards before the cut point (excluding the
+reserve). It is not repeated during draws or bankroll updates.
+After dealer play it pauses before displaying the
+result, then again before the final bankroll. A completed negative hole-card
+check is announced without revealing the card. Only visible cards contribute to
+the displayed score. Dealer totals appear only when at least two cards are
+visible; an upcard alone has no total label. Delays live in the CLI; the
+engine/service return immutable dealer events that a Telegram adapter can replay
+asynchronously without blocking other users.
+
+With `NO_HOLE_CARD`, a player blackjack waits for the dealer's second card when
+the upcard is an Ace or 10. The CLI announces whether the dealer has blackjack;
+both blackjacks push. With an upcard from 2 to 9, dealer blackjack is impossible:
+the CLI shows the upcard and explains the immediate payout without another draw.
+
+The shoe is finite. Each shuffle selects a cut point leaving 10-20% of the cards.
+Reaching it finishes the current round using the reserve, then shuffles before
+the next round. If the physical shoe actually runs out during a required draw,
+the entire round is voided, all committed wagers refunded, and a shuffle queued.
+
+`q`, EOF, or Ctrl+C exits. An unfinished round is reported as unfinished with its
+wagers still committed; game sessions are currently in memory and are not saved
+when the process exits. `--rounds N` optionally ends after N rounds. The existing
+practice/theory modes remain infinite-deck exercises, separate from gameplay.
+
+The game engine and session service contain no terminal or Telegram code.
+Adapters receive immutable public views, and submit actions with session/round
+IDs and an expected version. Per-session locks and version checks reject stale
+or duplicate actions. A storage interface and transaction ledger are provided;
+future durable/multi-process adapters must persist game/shoe/RNG state and use
+equivalent atomic updates.
+
+## CLI EV tables
+
+Run the dedicated command from the project directory:
+
+```bash
+PYTHONPATH=src python3 -m blackjack_trainer tables
+PYTHONPATH=src python3 -m blackjack_trainer tables --kind hard
+PYTHONPATH=src python3 -m blackjack_trainer tables --kind soft
+PYTHONPATH=src python3 -m blackjack_trainer tables --kind pairs
+PYTHONPATH=src python3 -m blackjack_trainer tables --defaults --format json > tables.json
+```
+
+The settings menu appears before estimation. Press Enter or `s` to estimate with
+the selected rules; `r` restores defaults and `q` cancels. Changes affect this
+estimation only. Use `--defaults` to skip the menu.
+
+The default text output shows three separate tables, EV percentages rounded to
+two decimals, optimal-action abbreviations, the selected rules, and a legend.
+Cell backgrounds identify actions (stand green, hit blue, double yellow, split
+purple, surrender red). Tied actions are all listed. Narrow terminals split the
+dealer columns into panels. Color is automatic for terminals, disabled when
+redirected or `NO_COLOR` is set; override with `--color always` or `--color never`.
+Use `--width 80` to choose a layout width explicitly.
+
+`--format json` keeps the unrounded rules/row/cell export. Settings prompts go to
+stderr, so stdout can be redirected safely. For noninteractive export, also pass
+`--defaults`. Payout ratios are numerator/denominator objects. The estimator
+remains separate from rendering, for reuse in a future Telegram adapter.
+Use `tables --help` for all options.
+The original practice command still works, or use the explicit `practice` command.
+
+The same estimation is available through Python:
+
+```python
+from blackjack_trainer.rules import DEFAULT_RULES
+from blackjack_trainer.theory.tables import TableKind, estimate_table, estimate_tables
+
+tables = estimate_tables(DEFAULT_RULES)
+cell = tables.pairs.get_cell((6, 6), 6)
+print(cell.best_action, cell.best_ev, cell.ev_percent, cell.best_actions)
+
+hard = estimate_table(TableKind.HARD, DEFAULT_RULES)
+hard_11_vs_ace = hard.get_cell(11, 11)
+```
+
+Hard rows are initial two-card totals 4–20 with splitting excluded. Soft rows are
+A,2–A,9; pair rows are 2,2–A,A and include splitting. Each table has ten dealer
+columns (2–10,A). Cells retain all legal action EVs, the best EV, its percentage,
+and tied optimal actions. EV percentages are net return per original wager,
+not chances of winning. The Python data model is not rounded or rendered. Tables retain their
+rules snapshot and use an in-memory cache; no disk cache is written.
+
+## Run checks
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
