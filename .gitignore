@@ -6,6 +6,6 @@ build/
 dist/
 .env
 .env.*
-!.env.example
+*.env
 data/
 .codex

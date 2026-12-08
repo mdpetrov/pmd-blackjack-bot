@@ -292,6 +292,12 @@ class TelegramDispatcherTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(AIOGRAM_AVAILABLE, 'Install optional telegram dependencies to test bot startup')
 class BotStartupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Startup tests never inherit real server storage or credentials.
+        self.environment = patch.dict(os.environ, {}, clear=True)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
     def test_root_help_lists_bot_without_starting_practice(self) -> None:
         from blackjack_trainer.cli import main
         output = io.StringIO()

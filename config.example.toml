@@ -1,6 +1,0 @@
-# Server configuration stores paths, never the token itself.
-# Relative paths resolve from this file's directory.
-[paths]
-token_file = "/etc/blackjack-trainer/secrets/telegram-token"
-users_dir = "/var/lib/blackjack-trainer/users"
-cache_db = "/var/cache/blackjack-trainer/estimations.sqlite3"

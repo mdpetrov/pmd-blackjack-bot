@@ -1,5 +1,6 @@
-"""Independent server paths and file-based credentials without live Telegram."""
+"""Environment-only configuration and isolated startup, without live Telegram."""
 
+import asyncio
 import io
 import os
 import unittest
@@ -9,154 +10,207 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
-from blackjack_trainer.telegram.config import BotConfig, ConfigError, load_config, load_token
+from blackjack_trainer.telegram.config import ConfigError, load_config, load_token
 
 
 class BotConfigTests(unittest.TestCase):
     def test_local_defaults_remain_compatible(self) -> None:
         config = load_config(environ={})
-        self.assertIsNone(config.token_file)
         self.assertEqual(config.users_dir, Path('data/users').resolve())
         self.assertEqual(config.cache_db, Path('data/cache/estimations.sqlite3').resolve())
 
-    def test_toml_paths_are_relative_to_config_not_working_directory(self) -> None:
+    def test_environment_paths_with_spaces_are_used_independently(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            config_file = root / 'bot.toml'
-            config_file.write_text(
-                '[paths]\ntoken_file="secrets/token"\nusers_dir="state/users"\ncache_db="cache/ev.sqlite3"\n',
-                encoding='utf-8')
-            config = load_config(config_file, environ={})
-            self.assertEqual(config.token_file, root / 'secrets/token')
-            self.assertEqual(config.users_dir, root / 'state/users')
-            self.assertEqual(config.cache_db, root / 'cache/ev.sqlite3')
+            config = load_config(environ={
+                'BLACKJACK_USERS_DIR': str(root / 'user documents'),
+                'BLACKJACK_CACHE_DB': str(root / 'separate cache/ev.sqlite3'),
+            })
+            self.assertEqual(config.users_dir, root / 'user documents')
+            self.assertEqual(config.cache_db, root / 'separate cache/ev.sqlite3')
 
-    def test_cli_and_environment_override_individual_paths(self) -> None:
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            source = root / 'bot.toml'
-            source.write_text('[paths]\ntoken_file="secret"\nusers_dir="users"\ncache_db="cache.db"\n',
-                              encoding='utf-8')
-            environment = {'BLACKJACK_CONFIG': str(source),
-                           'TELEGRAM_BOT_TOKEN_FILE': str(root / 'env-token'),
-                           'BLACKJACK_USERS_DIR': str(root / 'env-users'),
-                           'BLACKJACK_CACHE_DB': str(root / 'env-cache.db')}
-            config = load_config(token_file=root / 'cli-token', users_dir=root / 'cli-users',
-                                 environ=environment)
-            self.assertEqual(config.token_file, root / 'cli-token')
-            self.assertEqual(config.users_dir, root / 'cli-users')
-            self.assertEqual(config.cache_db, root / 'env-cache.db')
-            env_only = load_config(environ=environment)
-            self.assertEqual(env_only.token_file, root / 'env-token')
-            self.assertEqual(env_only.users_dir, root / 'env-users')
+    def test_cli_overrides_each_environment_path(self) -> None:
+        config = load_config(users_dir=Path('cli/users'), environ={
+            'BLACKJACK_USERS_DIR': 'env/users', 'BLACKJACK_CACHE_DB': 'env/cache.sqlite3',
+        })
+        self.assertEqual(config.users_dir, Path('cli/users').resolve())
+        self.assertEqual(config.cache_db, Path('env/cache.sqlite3').resolve())
+        self.assertEqual(load_config(cache_db=Path('cli/cache.db'), environ={
+            'BLACKJACK_CACHE_DB': 'env/cache.db',
+        }).cache_db, Path('cli/cache.db').resolve())
 
     def test_data_directory_is_only_fallback_for_unspecified_paths(self) -> None:
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            source = root / 'bot.toml'
-            source.write_text('[paths]\nusers_dir="chosen/users"\n', encoding='utf-8')
-            config = load_config(source, data_dir=root / 'fallback', environ={})
-            self.assertEqual(config.users_dir, root / 'chosen/users')
-            self.assertEqual(config.cache_db, root / 'fallback/cache/estimations.sqlite3')
-
-    def test_bad_configuration_has_clean_errors_without_file_contents(self) -> None:
-        with TemporaryDirectory() as temporary:
-            source = Path(temporary) / 'bot.toml'
-            for contents in ('[paths', '[paths]\ntoken_file=42', '[paths]\nusers_dir=""',
-                             '[paths]\nunknown="private-value"', '[unexpected]\ntoken="private-value"'):
-                with self.subTest(contents=contents):
-                    source.write_text(contents, encoding='utf-8')
-                    with self.assertRaises(ConfigError) as error:
-                        load_config(source, environ={})
-                    self.assertNotIn('private-value', str(error.exception))
-            with self.assertRaises(ConfigError):
-                load_config(Path(temporary) / 'missing.toml', environ={})
-
-    def test_token_file_is_used_without_modification(self) -> None:
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            token_file = root / 'token'
-            contents = b'123456:example-test-token\r\n'
-            token_file.write_bytes(contents)
-            config = BotConfig(token_file, root / 'users', root / 'cache.db')
-            self.assertEqual(load_token(config, environ={'TELEGRAM_BOT_TOKEN': 'other-token'}),
-                             '123456:example-test-token')
-            self.assertEqual(token_file.read_bytes(), contents)
-
-    def test_bad_token_file_never_falls_back_to_environment_or_echoes_contents(self) -> None:
-        with TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            token_file = root / 'token'
-            config = BotConfig(token_file, root / 'users', root / 'cache.db')
-            for contents in (None, b'', b'private-first\nprivate-second', b'\xff'):
-                with self.subTest(contents=contents):
-                    if contents is not None:
-                        token_file.write_bytes(contents)
-                    with self.assertRaises(ConfigError) as error:
-                        load_token(config, environ={'TELEGRAM_BOT_TOKEN': 'fallback-secret'})
-                    self.assertNotIn('private-first', str(error.exception))
-                    self.assertNotIn('fallback-secret', str(error.exception))
-
-    def test_legacy_token_environment_is_only_used_without_a_file(self) -> None:
-        config = load_config(environ={})
-        self.assertEqual(load_token(config, environ={'TELEGRAM_BOT_TOKEN': ' legacy-token '}), 'legacy-token')
-        with self.assertRaises(ConfigError):
-            load_token(config, environ={})
-
-
-@unittest.skipUnless(find_spec('aiogram') is not None, 'Install telegram extra for startup checks')
-class BotFileStartupTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.environment = patch.dict(os.environ, {
-            'TELEGRAM_BOT_TOKEN': '', 'TELEGRAM_BOT_TOKEN_FILE': '', 'BLACKJACK_CONFIG': '',
-            'BLACKJACK_USERS_DIR': '', 'BLACKJACK_CACHE_DB': '', 'BLACKJACK_DATA_DIR': '',
+        config = load_config(data_dir=Path('cli/base'), environ={
+            'BLACKJACK_DATA_DIR': 'env/base', 'BLACKJACK_USERS_DIR': 'env/users',
         })
+        self.assertEqual(config.users_dir, Path('env/users').resolve())
+        self.assertEqual(config.cache_db, Path('cli/base/cache/estimations.sqlite3').resolve())
+        fallback = load_config(environ={'BLACKJACK_DATA_DIR': 'env/base'})
+        self.assertEqual(fallback.users_dir, Path('env/base/users').resolve())
+        self.assertEqual(fallback.cache_db, Path('env/base/cache/estimations.sqlite3').resolve())
+
+    def test_relative_paths_use_working_directory_and_dollar_values_are_literal(self) -> None:
+        config = load_config(environ={
+            'BLACKJACK_USERS_DIR': 'relative users/$BLACKJACK_DATA_DIR',
+            'BLACKJACK_CACHE_DB': 'relative cache/ev.db', 'BLACKJACK_DATA_DIR': 'unused',
+        })
+        self.assertEqual(config.users_dir, Path('relative users/$BLACKJACK_DATA_DIR').resolve())
+        self.assertEqual(config.cache_db, Path('relative cache/ev.db').resolve())
+
+    def test_home_paths_expand(self) -> None:
+        with TemporaryDirectory() as temporary, patch.dict(os.environ, {
+            'HOME': temporary, 'USERPROFILE': temporary,
+        }):
+            config = load_config(environ={'BLACKJACK_USERS_DIR': '~/users'})
+        self.assertEqual(config.users_dir, Path(temporary) / 'users')
+
+    def test_explicit_blank_and_invalid_paths_fail_without_echoing_values(self) -> None:
+        for variable in ('BLACKJACK_USERS_DIR', 'BLACKJACK_CACHE_DB', 'BLACKJACK_DATA_DIR'):
+            for value in ('', ' ', '\t', 'private-path\x00bad'):
+                with self.subTest(variable=variable, value=value), self.assertRaises(ConfigError) as error:
+                    load_config(environ={variable: value})
+                self.assertNotIn('private-path', str(error.exception))
+
+    def test_old_config_and_token_file_variables_are_not_read(self) -> None:
+        config = load_config(environ={
+            'BLACKJACK_CONFIG': 'does-not-exist.toml',
+            'TELEGRAM_BOT_TOKEN_FILE': 'does-not-exist-token',
+        })
+        self.assertEqual(config, load_config(environ={}))
+        with self.assertRaises(ConfigError):
+            load_token(environ={'TELEGRAM_BOT_TOKEN_FILE': 'does-not-exist-token'})
+
+    def test_environment_token_is_stripped_and_never_part_of_config(self) -> None:
+        token = '123456:example-test-token'
+        environment = {'TELEGRAM_BOT_TOKEN': ' \t' + token + '\n'}
+        self.assertEqual(load_token(environ=environment), token)
+        config = load_config(environ=environment)
+        self.assertNotIn(token, repr(config))
+        self.assertFalse(hasattr(config, 'token'))
+        self.assertFalse(hasattr(config, 'token_file'))
+
+    def test_missing_empty_and_multiline_tokens_have_safe_errors(self) -> None:
+        for environment in ({}, {'TELEGRAM_BOT_TOKEN': ''}, {'TELEGRAM_BOT_TOKEN': '  '},
+                            {'TELEGRAM_BOT_TOKEN': 'private-first\nprivate-second'},
+                            {'TELEGRAM_BOT_TOKEN': 'private-first private-second'}):
+            with self.subTest(present=bool(environment)), self.assertRaises(ConfigError) as error:
+                load_token(environ=environment)
+            self.assertNotIn('private-first', str(error.exception))
+            self.assertIn('TELEGRAM_BOT_TOKEN', str(error.exception))
+
+    def test_environment_example_lists_required_settings_without_legacy_sources(self) -> None:
+        example = (Path(__file__).resolve().parents[1] / 'env.example').read_text(encoding='utf-8')
+        variables = {line.split('=', 1)[0].strip() for line in example.splitlines()
+                     if line.strip() and not line.lstrip().startswith('#') and '=' in line}
+        self.assertEqual(variables, {'TELEGRAM_BOT_TOKEN', 'BLACKJACK_USERS_DIR', 'BLACKJACK_CACHE_DB'})
+        self.assertIn('BLACKJACK_DATA_DIR', example)
+        for legacy in ('BLACKJACK_CONFIG', 'TOKEN_FILE', '.toml'):
+            self.assertNotIn(legacy, example)
+
+
+@unittest.skipUnless(find_spec('aiogram') is not None, 'Install bot dependencies for startup checks')
+class BotEnvironmentStartupTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.environment = patch.dict(os.environ, {}, clear=True)
         self.environment.start()
         self.addCleanup(self.environment.stop)
 
-    def test_check_uses_separate_paths_without_reading_or_creating_secrets(self) -> None:
+    def test_check_uses_environment_paths_without_loading_token_or_connecting(self) -> None:
         from blackjack_trainer.cli import main
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            source = root / 'bot.toml'
-            source.write_text('[paths]\ntoken_file="secrets/token"\nusers_dir="state/users"\n'
-                              'cache_db="cached/estimations.sqlite3"\n', encoding='utf-8')
-            with patch('blackjack_trainer.telegram.cli.load_token') as read_secret:
-                with patch('blackjack_trainer.telegram.app.run_bot') as network, redirect_stdout(io.StringIO()):
-                    self.assertEqual(main(['bot', '--config', str(source), '--check']), 0)
-                network.assert_not_called()
-                read_secret.assert_not_called()
-            self.assertTrue((root / 'cached/estimations.sqlite3').is_file())
-            self.assertFalse((root / 'secrets').exists())
-            self.assertFalse((root / 'state').exists())
+            users, cache = root / 'user documents', root / 'separate cache/ev.sqlite3'
+            output = io.StringIO()
+            with patch.dict(os.environ, {'BLACKJACK_USERS_DIR': str(users), 'BLACKJACK_CACHE_DB': str(cache)}):
+                with patch('blackjack_trainer.telegram.cli.load_token') as read_secret:
+                    with patch('blackjack_trainer.telegram.app.run_bot') as network, redirect_stdout(output):
+                        self.assertEqual(main(['bot', '--check']), 0)
+                    network.assert_not_called()
+                    read_secret.assert_not_called()
+            self.assertTrue(cache.is_file())
+            self.assertFalse(users.exists())
+            self.assertIn(str(users), output.getvalue())
+            self.assertIn(str(cache), output.getvalue())
 
-    def test_start_passes_file_token_to_transport_but_never_persists_it(self) -> None:
-        from blackjack_trainer.cli import main
+    def test_actual_json_and_sqlite_read_write_use_environment_locations(self) -> None:
+        from blackjack_trainer.rules import DEFAULT_RULES
+        from blackjack_trainer.telegram.cli import initialize
+
+        async def exercise(config):
+            service, cache = await initialize(config)
+            try:
+                await service.command(42, 'start')
+                self.assertEqual((await service.store.get(42)).user_id, 42)
+                await cache.put('env-test', DEFAULT_RULES, {'total': 12}, {'ev': 0.25})
+                self.assertEqual(await cache.get('env-test', DEFAULT_RULES, {'total': 12}), {'ev': 0.25})
+            finally:
+                await service.aclose()
+
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            secret = root / 'secrets/token'
-            secret.parent.mkdir()
-            secret.write_text('123456:example-test-token\n', encoding='utf-8')
-            with patch('blackjack_trainer.telegram.app.run_bot', new_callable=AsyncMock) as transport:
-                self.assertEqual(main(['bot', '--token-file', str(secret), '--users-dir', str(root / 'users'),
-                                       '--cache-db', str(root / 'cache/ev.sqlite3')]), 0)
+            users, cache = root / 'private user states', root / 'separate cache/estimations.sqlite3'
+            fallback = root / 'unused fallback'
+            with patch.dict(os.environ, {
+                'BLACKJACK_USERS_DIR': str(users), 'BLACKJACK_CACHE_DB': str(cache),
+                'BLACKJACK_DATA_DIR': str(fallback),
+            }):
+                asyncio.run(exercise(load_config()))
+            self.assertTrue((users / '42.json').is_file())
+            self.assertTrue(cache.is_file())
+            self.assertFalse(fallback.exists())
+
+    def test_start_passes_environment_token_and_paths_but_never_persists_token(self) -> None:
+        from blackjack_trainer.cli import main
+        token = '123456:example-test-token'
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            users, cache = root / 'user documents', root / 'separate cache/ev.sqlite3'
+
+            async def transport_check(received_token, service):
+                self.assertEqual(received_token, token)
+                self.assertEqual(service.store.directory, users)
+                await service.command(42, 'start')
+
+            output = io.StringIO()
+            with patch.dict(os.environ, {
+                'TELEGRAM_BOT_TOKEN': token, 'BLACKJACK_USERS_DIR': str(users), 'BLACKJACK_CACHE_DB': str(cache),
+            }):
+                with patch('blackjack_trainer.telegram.app.run_bot', new_callable=AsyncMock,
+                           side_effect=transport_check) as transport, redirect_stdout(output):
+                    self.assertEqual(main(['bot']), 0)
             self.assertEqual(transport.await_count, 1)
-            self.assertEqual(transport.await_args.args[0], '123456:example-test-token')
-            self.assertEqual(transport.await_args.args[1].store.directory, root / 'users')
-            self.assertTrue((root / 'cache/ev.sqlite3').is_file())
-            self.assertFalse(list((root / 'users').glob('*.json')))
-            self.assertEqual(secret.read_text(encoding='utf-8'), '123456:example-test-token\n')
+            self.assertTrue(cache.is_file())
+            self.assertNotIn(token, output.getvalue())
+            for path in root.rglob('*'):
+                if path.is_file():
+                    self.assertNotIn(token.encode(), path.read_bytes())
 
-    def test_unreadable_token_file_fails_cleanly_before_data_initialization(self) -> None:
+    def test_missing_token_fails_before_initializing_data(self) -> None:
         from blackjack_trainer.cli import main
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
-            error = io.StringIO()
-            with redirect_stderr(error), self.assertRaises(SystemExit) as exited:
-                main(['bot', '--token-file', str(root / 'missing'), '--data-dir', str(root / 'data')])
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exited:
+                main(['bot', '--data-dir', str(root / 'data')])
             self.assertEqual(exited.exception.code, 2)
-            self.assertNotIn('Traceback', error.getvalue())
             self.assertFalse((root / 'data').exists())
+
+    def test_removed_toml_and_token_file_cli_options_are_rejected(self) -> None:
+        from blackjack_trainer.cli import main
+        for option in ('--config', '--token-file'):
+            with self.subTest(option=option), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                main(['bot', option, 'unused-path', '--check'])
+            self.assertEqual(error.exception.code, 2)
+
+    def test_empty_or_whitespace_cli_paths_are_rejected_before_initialization(self) -> None:
+        from blackjack_trainer.cli import main
+        for option in ('--users-dir', '--cache-db', '--data-dir'):
+            for value in ('', ' ', '\t'):
+                with self.subTest(option=option, value=value):
+                    with patch('blackjack_trainer.telegram.cli.initialize') as initialize:
+                        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                            main(['bot', option, value, '--check'])
+                    self.assertEqual(error.exception.code, 2)
+                    initialize.assert_not_called()
 
 
 if __name__ == '__main__':

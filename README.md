@@ -22,45 +22,57 @@ python -m blackjack_trainer bot --check
 
 `--check` initializes the estimation-cache database and builds the bot dispatcher
 without contacting Telegram or requiring a token. On the server, keep code,
-configuration, secrets, and runtime data in separate locations:
+environment settings and runtime data in separate locations:
 
 ```text
-/etc/blackjack-trainer/bot.toml                  # Configuration: paths only
-/etc/blackjack-trainer/secrets/telegram-token    # One line: the bot token
+/etc/blackjack-trainer/bot.env                   # Environment: token and paths
 /var/lib/blackjack-trainer/users/                # User JSON documents
 /var/cache/blackjack-trainer/estimations.sqlite3 # Estimation cache only
 ```
 
-Copy `config.example.toml` to your server configuration location and adjust the
-paths. Create the token file separately with the token supplied by BotFather.
-Make it readable only by the account running the bot (for example, file mode
-`600` and a private secrets directory). The application never creates, rewrites,
-or copies the token file into configuration, JSON user documents, or SQLite.
+Copy `env.example` to `/etc/blackjack-trainer/bot.env`, set the token supplied by
+BotFather and adjust both storage paths. This replaces the former TOML config
+and separate token file. The variables are:
 
-```bash
-python -m blackjack_trainer bot --config /etc/blackjack-trainer/bot.toml --check
-python -m blackjack_trainer bot --config /etc/blackjack-trainer/bot.toml
+```dotenv
+TELEGRAM_BOT_TOKEN=replace-with-your-bot-token
+BLACKJACK_USERS_DIR=/var/lib/blackjack-trainer/users
+BLACKJACK_CACHE_DB=/var/cache/blackjack-trainer/estimations.sqlite3
 ```
 
-The config contains a `[paths]` table with `token_file`, `users_dir`, and
-`cache_db`. Relative paths are resolved from the config file's directory, making
-server startup independent of the working directory. You can also select the
-config with `BLACKJACK_CONFIG` instead of `--config`.
+Use the file in your systemd service (adjust the user and installation paths):
 
-Each individual path can be overridden: command-line flags `--token-file`,
-`--users-dir`, and `--cache-db` take precedence over `TELEGRAM_BOT_TOKEN_FILE`,
-`BLACKJACK_USERS_DIR`, and `BLACKJACK_CACHE_DB`, which take precedence over TOML.
-CLI/environment relative paths resolve from the working directory. For local
-development, `--data-dir` or `BLACKJACK_DATA_DIR` supplies a fallback base only for
-unspecified user/cache paths; its default is `data`. A configured token file must
-be readable and contain one token; errors never fall back to another source.
-`--check` does not read the token file. The old `TELEGRAM_BOT_TOKEN` environment
-value remains a development fallback only when no token file is configured.
+```ini
+[Service]
+User=blackjack
+WorkingDirectory=/opt/blackjack-trainer
+EnvironmentFile=/etc/blackjack-trainer/bot.env
+ExecStart=/opt/blackjack-trainer/.venv/bin/python -m blackjack_trainer bot
+Restart=on-failure
+```
 
-The application does not automatically load `.env` files. `.env.example`
-documents path variables without containing a token. Keep runtime JSON private
-to the bot and run only one bot process against it. Long polling does not require
-a public URL. Use Ctrl+C to stop.
+systemd loads the file into the process environment; Python does not parse env
+files and needs no dotenv library. The service user needs write access to the
+JSON directory and the cache's parent directory (SQLite also creates sidecar
+files). Restrict `bot.env`, for example root-owned mode `600` for a system-level
+service; systemd reads it before starting the process. The application never
+writes the token to JSON or SQLite, and `--check` does not read it.
+
+Use absolute server paths, one assignment per line, without `export`. Quote paths
+containing spaces. systemd does not expand `$VARIABLE` references inside values.
+Relative paths resolve from the service's `WorkingDirectory`, not the env file's
+directory. CLI flags `--users-dir` and `--cache-db` override the corresponding
+environment paths. For local development, `--data-dir` or `BLACKJACK_DATA_DIR`
+supplies a fallback base for unspecified paths; its default is `data`.
+Explicitly empty path values fail instead of silently selecting defaults.
+
+`BLACKJACK_CONFIG`, `TELEGRAM_BOT_TOKEN_FILE`, `--config`, and `--token-file` are
+no longer supported. Move the token itself into `TELEGRAM_BOT_TOKEN` and move
+storage paths into the variables above. For token-free offline validation, run
+`python -m blackjack_trainer bot --check` with the environment supplied by your
+launcher; this reports the resolved storage paths and creates only the cache DB.
+Keep runtime JSON private to the bot and run only one bot process against it.
+Long polling does not require a public URL. Use Ctrl+C to stop a foreground run.
 
 In a private bot chat, use `/start` or `/menu`, `/practice`, `/settings`, `/help`, and `/cancel`.
 Settings are paginated; choose a field, select a preset or send a custom value.
