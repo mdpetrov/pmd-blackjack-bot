@@ -28,29 +28,25 @@ def _path(value: str, *, relative_to: Path) -> Path:
         raise ConfigError("Cannot resolve a configuration path.") from error
 
 
-def load_config(
-    *, users_dir: Path | None = None, cache_db: Path | None = None,
-    data_dir: Path | None = None, environ: Mapping[str, str] | None = None,
-) -> BotConfig:
-    """Resolve storage paths: CLI > environment > local data defaults.
+def load_config(*, environ: Mapping[str, str] | None = None) -> BotConfig:
+    """Resolve both required storage paths from the environment.
 
     systemd's EnvironmentFile supplies environment variables; this application
     does not parse env files. Relative paths resolve from the working directory.
-    BLACKJACK_DATA_DIR (default: data) is a fallback base only. Dollar expressions
-    are literal path text, not references to other environment variables.
+    Dollar expressions are literal path text, not references to other variables.
     """
     environment = os.environ if environ is None else environ
     current_directory = Path.cwd()
-    base = _path(str(data_dir) if data_dir is not None else environment.get("BLACKJACK_DATA_DIR", "data"),
-                 relative_to=current_directory)
 
-    def select(explicit: Path | None, variable: str, default: Path) -> Path:
-        value = str(explicit) if explicit is not None else environment.get(variable, str(default))
+    def required_path(variable: str) -> Path:
+        value = environment.get(variable, "")
+        if not value.strip():
+            raise ConfigError(f"Set {variable} to a non-empty path before starting the bot.")
         return _path(value, relative_to=current_directory)
 
     return BotConfig(
-        users_dir=select(users_dir, "BLACKJACK_USERS_DIR", base / "users"),
-        cache_db=select(cache_db, "BLACKJACK_CACHE_DB", base / "cache" / "estimations.sqlite3"),
+        users_dir=required_path("BLACKJACK_USERS_DIR"),
+        cache_db=required_path("BLACKJACK_CACHE_DB"),
     )
 
 

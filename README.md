@@ -21,7 +21,9 @@ python -m blackjack_trainer bot --check
 ```
 
 `--check` initializes the estimation-cache database and builds the bot dispatcher
-without contacting Telegram or requiring a token. On the server, keep code,
+without contacting Telegram. All three environment variables below must be set,
+including for `--check`; missing or empty values stop startup before storage is
+initialized. On the server, keep code,
 environment settings and runtime data in separate locations:
 
 ```text
@@ -56,19 +58,17 @@ files and needs no dotenv library. The service user needs write access to the
 JSON directory and the cache's parent directory (SQLite also creates sidecar
 files). Restrict `bot.env`, for example root-owned mode `600` for a system-level
 service; systemd reads it before starting the process. The application never
-writes the token to JSON or SQLite, and `--check` does not read it.
+writes the token to JSON or SQLite, and `--check` never displays it.
 
 Use absolute server paths, one assignment per line, without `export`. Quote paths
 containing spaces. systemd does not expand `$VARIABLE` references inside values.
 Relative paths resolve from the service's `WorkingDirectory`, not the env file's
-directory. CLI flags `--users-dir` and `--cache-db` override the corresponding
-environment paths. For local development, `--data-dir` or `BLACKJACK_DATA_DIR`
-supplies a fallback base for unspecified paths; its default is `data`.
-Explicitly empty path values fail instead of silently selecting defaults.
+directory. Both storage paths must be configured explicitly; there are no
+fallback directories or CLI path overrides.
 
 `BLACKJACK_CONFIG`, `TELEGRAM_BOT_TOKEN_FILE`, `--config`, and `--token-file` are
 no longer supported. Move the token itself into `TELEGRAM_BOT_TOKEN` and move
-storage paths into the variables above. For token-free offline validation, run
+storage paths into the variables above. For offline validation, run
 `python -m blackjack_trainer bot --check` with the environment supplied by your
 launcher; this reports the resolved storage paths and creates only the cache DB.
 Keep runtime JSON private to the bot and run only one bot process against it.
@@ -116,7 +116,7 @@ loop remains available to other users. Solutions are not shown before an answer.
 Stale/duplicate buttons cannot grade twice or skip questions. A calculation or
 failed atomic save leaves the previous saved session available to retry/resume.
 
-The local default layout (server paths can be configured independently) is:
+An example layout (both storage paths must be configured explicitly) is:
 
 ```text
 data/

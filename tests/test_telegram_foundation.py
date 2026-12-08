@@ -307,11 +307,15 @@ class BotStartupTests(unittest.TestCase):
 
     def test_check_initializes_only_estimation_database_without_contacting_telegram(self) -> None:
         from blackjack_trainer.cli import main
-        with TemporaryDirectory() as temporary, patch.dict(os.environ, {'TELEGRAM_BOT_TOKEN': ''}):
+        with TemporaryDirectory() as temporary, patch.dict(os.environ, {
+            'TELEGRAM_BOT_TOKEN': '123456:example-test-token',
+            'BLACKJACK_USERS_DIR': str(Path(temporary) / 'users'),
+            'BLACKJACK_CACHE_DB': str(Path(temporary) / 'cache/estimations.sqlite3'),
+        }):
             with patch('blackjack_trainer.telegram.app.run_bot') as network:
                 output = io.StringIO()
                 with redirect_stdout(output):
-                    self.assertEqual(main(['bot', '--check', '--data-dir', temporary]), 0)
+                    self.assertEqual(main(['bot', '--check']), 0)
                 network.assert_not_called()
             root = Path(temporary)
             self.assertTrue((root / 'cache' / 'estimations.sqlite3').exists())
@@ -323,9 +327,13 @@ class BotStartupTests(unittest.TestCase):
         for token in ('', 'invalid-sensitive-token'):
             with self.subTest(token_present=bool(token)), TemporaryDirectory() as temporary:
                 error = io.StringIO()
-                with patch.dict(os.environ, {'TELEGRAM_BOT_TOKEN': token}), redirect_stderr(error):
+                with patch.dict(os.environ, {
+                    'TELEGRAM_BOT_TOKEN': token,
+                    'BLACKJACK_USERS_DIR': str(Path(temporary) / 'users'),
+                    'BLACKJACK_CACHE_DB': str(Path(temporary) / 'cache/estimations.sqlite3'),
+                }), redirect_stderr(error):
                     with self.assertRaises(SystemExit) as exit_error:
-                        main(['bot', '--data-dir', temporary])
+                        main(['bot'])
                 self.assertEqual(exit_error.exception.code, 2)
                 self.assertNotIn('Traceback', error.getvalue())
                 if token:
