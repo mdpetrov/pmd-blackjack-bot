@@ -118,10 +118,14 @@ class GameStatusTests(GameUiCase):
         legacy["schema_version"] = 2
         legacy.pop("opening_bankroll")
         restored = game_from_json(legacy)
-        self.assertEqual([event.playable_cards_remaining for event in restored.view().dealer_events], [1, 0])
+        self.assertEqual(
+            [event.playable_cards_remaining for event in restored.view().dealer_events], [1, 0]
+        )
         self.assertEqual(restored.view().playable_cards_remaining, 0)
 
-    async def test_controls_retire_only_after_updated_table_is_visible_for_split_stand_and_next(self):
+    async def test_controls_retire_only_after_updated_table_is_visible_for_split_stand_and_next(
+        self,
+    ):
         table = await self.start((8, 10, 8, 7, 3, 2, 10, 10))
         calls = await self.click(table, "game_action", "split")
         self.assert_retirement_after_text(calls)
@@ -132,5 +136,9 @@ class GameStatusTests(GameUiCase):
         self.assert_retirement_after_text(calls)
 
     def assert_retirement_after_text(self, calls):
-        first = next(index for index, call in enumerate(calls) if isinstance(call, (SendMessage, EditMessageText)))
+        first = next(
+            index
+            for index, call in enumerate(calls)
+            if isinstance(call, (SendMessage, EditMessageText))
+        )
         self.assertFalse(any(isinstance(call, EditMessageReplyMarkup) for call in calls[:first]))

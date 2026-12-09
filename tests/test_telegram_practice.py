@@ -483,7 +483,9 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
             lambda old: replace(old, practice=saved, state=NavigationState("practice")),
         )
         screen = self.service.render(document)
-        self.assertRegex(screen.text, r"🃏 Your hand\n🔹 \[A(?:♠|♥️|♦️|♣)\] \[6(?:♠|♥️|♦️|♣)\] · Total: 7/17")
+        self.assertRegex(
+            screen.text, r"🃏 Your hand\n🔹 \[A(?:♠|♥️|♦️|♣)\] \[6(?:♠|♥️|♦️|♣)\] · Total: 7/17"
+        )
         self.assertRegex(screen.text, r"🎩 Dealer\n\[6(?:♠|♥️|♦️|♣)\]\n")
         self.assertNotIn("blackjack remains possible", screen.text)
         self.assertEqual(

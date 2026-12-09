@@ -47,7 +47,10 @@ class ManualBankrollTests(unittest.TestCase):
 
     def test_invalid_opening_money_is_rejected_before_shoe_allocation(self):
         for money in (True, "0", Decimal("-1.00"), Decimal("NaN"), Decimal("0.001")):
-            with self.subTest(money=money), patch("blackjack_trainer.game.engine.FiniteShoe") as allocate:
+            with (
+                self.subTest(money=money),
+                patch("blackjack_trainer.game.engine.FiniteShoe") as allocate,
+            ):
                 with self.assertRaises((ValueError, TypeError)):
                     GameEngine(initial_bankroll=money)
                 allocate.assert_not_called()
@@ -101,8 +104,14 @@ class ManualBankrollTests(unittest.TestCase):
         engine = ordered_engine((10, 10, 6, 7), initial_bankroll=Decimal("0.00"))
         initial = service.start_session(initial_bankroll=Decimal("0.00"), shoe=engine.shoe)
         answers = iter(("refill", "", "stand"))
-        final = run_game(service, initial, rounds=1, read=lambda _: next(answers),
-                         write=lambda _: None, pause=lambda _: None)
+        final = run_game(
+            service,
+            initial,
+            rounds=1,
+            read=lambda _: next(answers),
+            write=lambda _: None,
+            pause=lambda _: None,
+        )
         self.assertEqual(final.bankroll, Decimal("190.00"))
         self.assertEqual(final.replenishments, 1)
 
@@ -139,7 +148,9 @@ class ProfileBankrollTests(unittest.IsolatedAsyncioTestCase):
 
     async def action(self, name, argument=""):
         document = await self.store.get(42)
-        return await self.service.callback(42, BotCallback(document.revision, name, argument).encode())
+        return await self.service.callback(
+            42, BotCallback(document.revision, name, argument).encode()
+        )
 
     async def start(self, money, cards=(10, 10, 6, 7)):
         await self.store.update(42, lambda old: replace(old, bankroll=money))
@@ -190,7 +201,10 @@ class ProfileBankrollTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "42.json"
         before = path.read_bytes()
         with (
-            patch("blackjack_trainer.storage.json_store.os.replace", side_effect=OSError("offline failure")),
+            patch(
+                "blackjack_trainer.storage.json_store.os.replace",
+                side_effect=OSError("offline failure"),
+            ),
             self.assertRaises(StorageError),
         ):
             await self.service.callback(42, callback)
@@ -219,10 +233,14 @@ class ProfileBankrollTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(saved.game)
         self.assertEqual(saved.bankroll, Decimal("200.00"))
 
-    async def test_legacy_user_four_derives_profile_from_saved_game_and_rejects_mismatched_five(self):
+    async def test_legacy_user_four_derives_profile_from_saved_game_and_rejects_mismatched_five(
+        self,
+    ):
         engine = ordered_engine()
         engine.start_round()
-        document = replace(UserDocument(42), game=GameSnapshot.capture(engine), bankroll=engine.bankroll)
+        document = replace(
+            UserDocument(42), game=GameSnapshot.capture(engine), bankroll=engine.bankroll
+        )
         payload = user_to_json(document)
         payload["schema_version"] = 4
         payload.pop("bankroll")

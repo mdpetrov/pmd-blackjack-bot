@@ -177,6 +177,7 @@ def create_dispatcher(service: FoundationService) -> Dispatcher:
         async with presentation_locks.hold(user_id):
             try:
                 text = message.text or ""
+                reopen_game = False
                 if text.startswith("/"):
                     command = text.split(" ", 1)[0].split("@", 1)[0].lstrip("/").lower()
                     if command not in {
@@ -190,10 +191,11 @@ def create_dispatcher(service: FoundationService) -> Dispatcher:
                     }:
                         command = "help"
                     screen = await service.command(user_id, command)
+                    reopen_game = command == "game"
                 else:
                     screen = await service.text(user_id, text)
                 if screen.game is not None:
-                    await deliver_game(bot, user_id, screen, service)
+                    await deliver_game(bot, user_id, screen, service, reopen=reopen_game)
                 else:
                     await _send_screen(bot, user_id, screen)
             except StorageError:

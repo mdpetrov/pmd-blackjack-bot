@@ -54,7 +54,7 @@ class DealerPresentationTests(unittest.TestCase):
         self.assertIn("Dealer draws: [A] [2] [2] [3] (8/18)", transcript)
         self.assertIn("Round 1 | Bankroll: $190.00 | Shoe: 6", transcript)
         self.assertEqual(transcript.count("Shoe:"), 1)
-        self.assertEqual(transcript.count("does not have blackjack"), 1)
+        self.assertNotIn("does not have blackjack", transcript)
         draw_indices = [
             index
             for index, (kind, value) in enumerate(events)
@@ -102,11 +102,11 @@ class DealerPresentationTests(unittest.TestCase):
 
     def test_no_hole_card_announces_blackjack_check_before_player_payout(self) -> None:
         rules = replace(GAME_DEFAULT_RULES, dealer_procedure=DealerProcedure.NO_HOLE_CARD)
-        for upcard, second, outcome, message in (
-            (11, 10, "push", "Dealer has blackjack."),
-            (10, 11, "push", "Dealer has blackjack."),
-            (11, 6, "blackjack", "Dealer does not have blackjack."),
-            (10, 6, "blackjack", "Dealer does not have blackjack."),
+        for upcard, second, outcome in (
+            (11, 10, "push"),
+            (10, 11, "push"),
+            (11, 6, "blackjack"),
+            (10, 6, "blackjack"),
         ):
             with self.subTest(upcard=upcard, second=second):
                 service = GameService()
@@ -125,13 +125,19 @@ class DealerPresentationTests(unittest.TestCase):
                 transcript = "\n".join(output)
                 self.assertEqual(final.results[0].outcome, outcome)
                 self.assertEqual(final.dealer_cards, (upcard, second))
-                self.assertLess(transcript.index("Dealer draws:"), transcript.index(message))
-                self.assertLess(transcript.index(message), transcript.index("returned $"))
+                self.assertLess(transcript.index("Dealer draws:"), transcript.index("returned $"))
+                if outcome == "push":
+                    message = "Dealer has blackjack!"
+                    self.assertLess(transcript.index("Dealer draws:"), transcript.index(message))
+                    self.assertLess(transcript.index(message), transcript.index("returned $"))
+                else:
+                    self.assertNotIn("Dealer has blackjack", transcript)
+                    self.assertIn("returned $25.00", transcript)
                 self.assertNotIn("checked the hole card", transcript)
                 self.assertEqual(transcript.count("Dealer draws:"), 1)
                 self.assertEqual(transcript.count("Shoe:"), 1)
 
-    def test_automatic_blackjack_shows_safe_upcard_and_explains_no_draw(self) -> None:
+    def test_automatic_blackjack_shows_safe_upcard_without_unnecessary_draw(self) -> None:
         rules = replace(GAME_DEFAULT_RULES, dealer_procedure=DealerProcedure.NO_HOLE_CARD)
         service = GameService()
         initial = service.start_session(rules, shoe=FiniteShoe(6, ordered_cards=(11, 6, 10, 10)))
@@ -145,7 +151,7 @@ class DealerPresentationTests(unittest.TestCase):
             pause=lambda _: None,
         )
         transcript = "\n".join(output)
-        self.assertIn("Dealer: [6]\nDealer cannot have blackjack with this upcard.", transcript)
+        self.assertIn("Dealer: [6]", output)
         self.assertNotIn("Dealer: [6] (", transcript)
         self.assertNotIn("Dealer draws:", transcript)
         self.assertLess(transcript.index("Dealer: [6]"), transcript.index("returned $25.00"))

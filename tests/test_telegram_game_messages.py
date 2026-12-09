@@ -318,7 +318,13 @@ class GameMessageFlowTests(GameUiCase):
         self.assertIn("19", final_table.text)
         self.assertIn("18", final_table.text)
         self.assertRegex(final_table.text, r"\[(?:10|J|Q|K|[2-9A])(?:♠|♥️|♦️|♣)\]")
-        for forbidden in ("Available bankroll:", "Round net:", "Returned:", "🏁 Results", "Base hands:"):
+        for forbidden in (
+            "Available bankroll:",
+            "Round net:",
+            "Returned:",
+            "🏁 Results",
+            "Base hands:",
+        ):
             self.assertNotIn(forbidden, final_table.text)
         self.assertIn("Bankroll: $210.00", final_table.text)
         self.assertIn("Result", final_table.text.splitlines())
@@ -360,7 +366,7 @@ class GameMessageFlowTests(GameUiCase):
         self.assertIsNone((await self.store.get(42)).game_messages.results_message_id)
         self.assertIn("Round 2", new_table.text)
 
-    async def test_typed_actions_and_restart_reconcile_persisted_anchors_instead_of_user_message_ids(
+    async def test_typed_actions_edit_table_and_restart_command_reopens_saved_game(
         self,
     ):
         table = await self.start((5, 6, 6, 10, 2, 2))
@@ -379,12 +385,22 @@ class GameMessageFlowTests(GameUiCase):
         self.dispatcher = create_dispatcher(self.service)
         before = (await self.store.get(42)).game
         calls = await self.message("/game")
-        self.assertFalse(any(isinstance(call, SendMessage) for call in calls))
-        self.assertEqual((await self.anchor()).message_id, table_id)
+        self.assertEqual(sum(isinstance(call, SendMessage) for call in calls), 1)
+        reopened = await self.anchor()
+        self.assertNotEqual(reopened.message_id, table_id)
+        self.assertTrue(reopened.reply_markup.inline_keyboard)
         self.assertEqual((await self.store.get(42)).game, before)
-        for call in calls:
-            if isinstance(call, EditMessageText):
-                self.assertEqual(call.message_id, table_id)
+        sent = next(index for index, call in enumerate(calls) if isinstance(call, SendMessage))
+        retired = next(
+            index
+            for index, call in enumerate(calls)
+            if isinstance(call, EditMessageReplyMarkup)
+            and call.message_id == table_id
+            and call.reply_markup is None
+        )
+        self.assertLess(sent, retired)
+        await self.click(reopened, "game_action", "stand")
+        self.assertIs((await self.store.get(42)).game.view().phase, Phase.COMPLETE)
 
     async def test_hand_count_changes_edit_only_results_and_resume_keeps_final_table(self):
         table = await self.start()
@@ -400,9 +416,13 @@ class GameMessageFlowTests(GameUiCase):
         )
         self.assertEqual(self.latest(table.message_id).text, table.text)
         self.assertIn("Base hands: 2", (await self.anchor("results")).text)
+        before = (await self.store.get(42)).game
         await self.message("/game")
         self.assertEqual(self.latest(table.message_id).text, table.text)
-        self.assertEqual((await self.anchor("results")).message_id, result.message_id)
+        self.assertNotEqual((await self.anchor()).message_id, table.message_id)
+        self.assertNotEqual((await self.anchor("results")).message_id, result.message_id)
+        self.assertEqual((await self.store.get(42)).game, before)
+        self.assertIn("Base hands: 2", (await self.anchor("results")).text)
 
     async def test_navigation_from_anchors_sends_new_navigation_and_resume_keeps_game_panes(self):
         table = await self.start()
@@ -428,8 +448,11 @@ class GameMessageFlowTests(GameUiCase):
         calls = await self.click(result, "settings", "0")
         self.assertTrue(any(isinstance(call, SendMessage) for call in calls))
         self.assertEqual(self.latest(result.message_id).text, old_text)
+        before = (await self.store.get(42)).game
         await self.message("/game")
-        self.assertEqual((await self.anchor("results")).message_id, result.message_id)
+        self.assertNotEqual((await self.anchor("results")).message_id, result.message_id)
+        self.assertEqual((await self.store.get(42)).game, before)
+        self.assertEqual((await self.anchor("results")).text, old_text)
 
     async def test_stale_callback_on_same_edited_table_does_not_remove_fresh_legal_controls(self):
         old = await self.start((5, 6, 6, 10, 2, 2))
@@ -474,21 +497,43 @@ class GameMessageFlowTests(GameUiCase):
         )
 
     async def test_deleted_anchors_are_replaced_and_replacement_receipts_survive_restart(self):
-        table = await self.start()
+        table = await self.start((5, 6, 6, 10, 2, 2))
         self.session.uneditable_ids.add(table.message_id)
-        await self.message("/game")
+        calls = await self.message("hit")
         replacement = await self.anchor()
         self.assertNotEqual(replacement.message_id, table.message_id)
+        self.assertTrue(
+            any(
+                isinstance(call, EditMessageText) and call.message_id == table.message_id
+                for call in calls
+            )
+        )
+        self.assertEqual((await self.store.get(42)).game.view().hands[0].cards, (5, 6, 2))
         await self.click(replacement, "game_action", "stand")
         result = await self.anchor("results")
         self.session.uneditable_ids.add(result.message_id)
-        await self.message("/game")
+        calls = await self.click(result, "game_hands", "2")
         replaced_result = await self.anchor("results")
         self.assertNotEqual(replaced_result.message_id, result.message_id)
+        self.assertTrue(
+            any(
+                isinstance(call, EditMessageText) and call.message_id == result.message_id
+                for call in calls
+            )
+        )
+        self.assertIn("Base hands: 2", replaced_result.text)
         before = await self.store.get(42)
         calls = await self.message("/game")
-        self.assertFalse(any(isinstance(call, SendMessage) for call in calls))
-        self.assertEqual((await self.store.get(42)).game_messages, before.game_messages)
+        self.assertEqual(sum(isinstance(call, SendMessage) for call in calls), 2)
+        reopened = await self.store.get(42)
+        self.assertNotEqual(
+            reopened.game_messages.table_message_id, before.game_messages.table_message_id
+        )
+        self.assertNotEqual(
+            reopened.game_messages.results_message_id, before.game_messages.results_message_id
+        )
+        self.assertEqual(reopened.game_messages.session_id, before.game_messages.session_id)
+        self.assertEqual(reopened.game_messages.round_id, before.game_messages.round_id)
         self.assertEqual((await self.store.get(42)).game, before.game)
 
     async def test_receipt_cas_race_aborts_stale_delivery_without_reapplying_game_action(self):

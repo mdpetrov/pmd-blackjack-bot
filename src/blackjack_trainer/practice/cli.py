@@ -139,8 +139,11 @@ def run_session(
                     continue
                 feedback = trainer.submit_answer(session_id, exercise.exercise_id, action)
                 write(_format_feedback(feedback))
-                input("\nPress Enter for the next exercise...")
                 break
+            if number < questions:
+                continuation = read("\nPress Enter for the next exercise (q to quit): ")
+                if continuation.strip().lower() in ("q", "quit"):
+                    break
     except (EOFError, KeyboardInterrupt):
         write("\nSession ended.")
     stats = trainer.get_stats(session_id)

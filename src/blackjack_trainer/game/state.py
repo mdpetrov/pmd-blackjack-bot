@@ -513,9 +513,7 @@ def _decode(data: object) -> GameEngine:
         raise ValueError("Insurance and even money are disabled")
     game.economy = _economy_from_json(value["economy"])
     game.opening_bankroll = (
-        _money(value["opening_bankroll"])
-        if version >= 3
-        else game.economy.starting_bankroll
+        _money(value["opening_bankroll"]) if version >= 3 else game.economy.starting_bankroll
     )
     game.shoe = _shoe_from_json(value["shoe"], game.rules.number_of_decks)
     game.session_id = _identifier(value["session_id"])

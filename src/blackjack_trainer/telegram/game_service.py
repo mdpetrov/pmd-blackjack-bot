@@ -52,7 +52,10 @@ def apply_game_callback(document: UserDocument, action: BotCallback) -> UserDocu
             raise ValueError("No active game")
         game = document.game.restore()
         if action.action == "game_round":
-            if game.phase in (Phase.READY, Phase.COMPLETE) and game.bankroll < game.economy.base_bet:
+            if (
+                game.phase in (Phase.READY, Phase.COMPLETE)
+                and game.bankroll < game.economy.base_bet
+            ):
                 raise GameInputError("game_refill_needed")
             if (
                 game.phase in (Phase.READY, Phase.COMPLETE)

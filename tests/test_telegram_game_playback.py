@@ -155,7 +155,7 @@ class TelegramGamePlaybackTests(GameUiCase):
         await self.message("/game")
         self.sleep.assert_not_awaited()
         self.assertEqual((await self.store.get(42)).game, saved)
-        self.assertEqual((await self.anchor()).message_id, table.message_id)
+        self.assertNotEqual((await self.anchor()).message_id, table.message_id)
         self.assertIn("$210.00", (await self.anchor("results")).text)
         self.assertEqual(
             sum(entry.kind == "settlement" for entry in saved.restore().transactions), 1

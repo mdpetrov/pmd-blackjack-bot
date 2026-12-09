@@ -275,9 +275,7 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
         bankroll = _bankroll_from_json(data["bankroll"])
     else:
         bankroll = (
-            game.restore().bankroll
-            if game is not None
-            else GAME_DEFAULT_ECONOMY.starting_bankroll
+            game.restore().bankroll if game is not None else GAME_DEFAULT_ECONOMY.starting_bankroll
         )
     return UserDocument(
         data["user_id"],

@@ -175,6 +175,36 @@ class CliTests(unittest.TestCase):
         self.assertGreater(stats.total_ev_loss, 0)
         self.assertIn("Incorrect.", "\n".join(output))
 
+    def test_continuation_uses_injected_read_only_between_questions(self) -> None:
+        answers = iter(("split", "", "split"))
+        prompts: list[str] = []
+
+        def read(prompt: str) -> str:
+            prompts.append(prompt)
+            return next(answers)
+
+        stats = run_session(Trainer(FixedGenerator()), 2, read=read, write=lambda _: None)
+        self.assertEqual(stats.answered, 2)
+        self.assertEqual(stats.correct, 2)
+        self.assertEqual(len(prompts), 3)
+        self.assertEqual(prompts[0], "Your action: ")
+        self.assertIn("next exercise", prompts[1])
+        self.assertEqual(prompts[2], "Your action: ")
+
+    def test_quit_at_continuation_preserves_answer_without_generating_next_question(self) -> None:
+        answers = iter(("split", " QUIT "))
+        output: list[str] = []
+        stats = run_session(
+            Trainer(FixedGenerator()), 3, read=lambda _: next(answers), write=output.append
+        )
+        self.assertEqual(stats.answered, 1)
+        self.assertEqual(stats.correct, 1)
+        self.assertEqual(
+            sum(text.startswith("Exercise 1/") for text in "\n".join(output).splitlines()), 1
+        )
+        self.assertNotIn("Exercise 2/", "\n".join(output))
+        self.assertIn("1/1 correct", "\n".join(output))
+
     def test_quit_eof_and_interrupt_finish_without_grading(self) -> None:
         for exit_mode in ("quit", "eof", "interrupt"):
 

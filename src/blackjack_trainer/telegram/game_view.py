@@ -255,7 +255,9 @@ def _playback(
     events = current.dealer_events[offset:]
     bankroll = current.bankroll - sum((result.returned for result in current.results), Decimal(0))
     frames = list(_split_frames(previous, current, texts, bankroll)) if action == "split" else []
-    initial_dealer_count = 1 if current.rules.dealer_procedure is DealerProcedure.NO_HOLE_CARD else 2
+    initial_dealer_count = (
+        1 if current.rules.dealer_procedure is DealerProcedure.NO_HOLE_CARD else 2
+    )
     initial_shoe = (
         max(
             0,

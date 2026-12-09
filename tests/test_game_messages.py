@@ -150,7 +150,8 @@ class GameMessageStoreTests(unittest.IsolatedAsyncioTestCase):
         await self.store.update_game_messages(42, old, expected_revision=before.revision)
         engine = ordered_engine((8, 10, 8, 7, 3, 10))
         changed = await self.store.update(
-            42, lambda doc: replace(doc, game=GameSnapshot.capture(engine), bankroll=engine.bankroll)
+            42,
+            lambda doc: replace(doc, game=GameSnapshot.capture(engine), bankroll=engine.bankroll),
         )
         self.assertEqual((await self.store.get(42)).game_messages, old)
         self.assertNotEqual(changed.game.view().session_id, old.session_id)

@@ -80,16 +80,24 @@ async def deliver_game(
     screen: Screen,
     service: FoundationService,
     source: Message | None = None,
+    *,
+    reopen: bool = False,
 ) -> None:
-    """Business JSON is already committed; stale receipt writes abort this view."""
+    """Deliver saved state; explicit reopening brings fresh controls to chat's end."""
     try:
-        await _deliver(bot, user_id, screen, service, source)
+        await _deliver(bot, user_id, screen, service, source, reopen=reopen)
     except StaleUserRevision:
         logger.info("A newer saved screen superseded game delivery")
 
 
 async def _deliver(
-    bot: Bot, user_id: int, screen: Screen, service: FoundationService, source: Message | None
+    bot: Bot,
+    user_id: int,
+    screen: Screen,
+    service: FoundationService,
+    source: Message | None,
+    *,
+    reopen: bool = False,
 ) -> None:
     presentation = screen.game
     if presentation is None:
@@ -110,7 +118,7 @@ async def _deliver(
         return messages
 
     if presentation.target == "setup":
-        setup_id = old.setup_message_id if same_scope else None
+        setup_id = old.setup_message_id if same_scope and not reopen else None
         if setup_id is None and source_id not in old_ids:
             setup_id = source_id
         setup_id = await _anchor(
@@ -127,16 +135,21 @@ async def _deliver(
             setup_id,
         )
         await save(messages)
+        if reopen:
+            for message_id in old_ids - {None, setup_id}:
+                await _retire(bot, user_id, message_id)
         if source_id is not None and source_id != setup_id:
             await _retire(bot, user_id, source_id)
         return
 
-    reuse = same_session and (same_scope or old.round_id is None)
+    reuse = not reopen and same_session and (same_scope or old.round_id is None)
     table_id = old.table_message_id if reuse else None
-    result_id = old.results_message_id if same_scope else None
-    if table_id is None and presentation.round_id is None:
+    result_id = old.results_message_id if same_scope and not reopen else None
+    if table_id is None and presentation.round_id is None and not reopen:
         table_id = old.setup_message_id
     retired_ids = set() if reuse else {old.table_message_id, old.results_message_id}
+    if reopen:
+        retired_ids.add(old.setup_message_id)
     messages = GameMessageState(presentation.session_id, presentation.round_id, table_id, result_id)
     frames = presentation.frames
     update_table = presentation.target != "results" or table_id is None
