@@ -500,6 +500,7 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         source["schema_version"] = 1
         source.pop("practice")
         source.pop("game")
+        source.pop("game_messages")
         source["settings"]["rules"]["number_of_decks"] = 8
         self.store.directory.mkdir()
         path = self.store.directory / "42.json"

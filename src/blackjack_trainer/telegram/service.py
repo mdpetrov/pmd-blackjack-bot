@@ -296,6 +296,27 @@ class FoundationService:
         document = await self.store.get(user_id)
         if document.revision != action.revision:
             raise StaleUserRevision("The saved screen has changed")
+        if action.action in ("game_table_page", "game_results_page"):
+            if document.game is None or document.state.screen != "game":
+                raise ValueError("No game table")
+            if (
+                not action.argument.isascii()
+                or not action.argument.isdecimal()
+                or len(action.argument) > 5
+            ):
+                raise ValueError("Invalid page")
+            page = int(action.argument)
+            if action.action == "game_results_page" and not document.game.view().results:
+                raise ValueError("No game results")
+            if page > max(0, (len(document.game.view().hands) - 1) // 12):
+                raise ValueError("Invalid page")
+            return render_game(
+                document,
+                self.texts,
+                table_page=page if action.action == "game_table_page" else None,
+                results_page=page if action.action == "game_results_page" else None,
+                target="table" if action.action == "game_table_page" else "results",
+            )
         transition = action.action in ("game_round", "game_action")
         previous = document.game.view() if transition and document.game is not None else None
         document = await self.store.update(
@@ -308,6 +329,7 @@ class FoundationService:
             self.texts,
             previous=previous,
             round_start=action.action == "game_round",
+            target="results" if action.action == "game_hands" else "both",
         )
 
     async def _practice_callback(self, user_id: int, action: BotCallback) -> Screen:

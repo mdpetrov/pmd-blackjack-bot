@@ -241,7 +241,7 @@ class GameDocumentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await JsonUserStore(directory).get(42), saved)
             path = directory / "42.json"
             document = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(document["schema_version"], 3)
+            self.assertEqual(document["schema_version"], USER_SCHEMA_VERSION)
             self.assertEqual(document["game"]["dealer"], [6, 10])
             self.assertEqual(document["game"]["bankroll"], "190.00")
             document["game"]["shoe"]["position"] = 999
@@ -269,6 +269,7 @@ class GameDocumentTests(unittest.IsolatedAsyncioTestCase):
                 raw = user_to_json(document)
                 raw["schema_version"] = version
                 raw.pop("game")
+                raw.pop("game_messages")
                 if version == 1:
                     raw.pop("practice")
                 original = json.dumps(raw)

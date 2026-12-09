@@ -123,20 +123,34 @@ Deal rounds with one to three base hands. Change the count between rounds; each
 base hand has its own maximum split allowance. Both new hands receive one card
 immediately after a split. Buttons offer only legal actions, including early
 surrender decisions when enabled. Emoji bullets identify each hand and mark the
-active hand; wagers appear on separate lines. Results distinguish wins, losses,
-and pushes, and the bankroll is clearly labeled. Text scores show soft totals as
+active hand; wagers appear on separate lines. Text scores show soft totals as
 `7/17`. A single visible dealer card has no score.
+
+Each round uses one table message. Setup, hole-card status, player actions, and
+each dealer reveal/draw update that message in place. Its final version keeps
+the latest public cards, totals, and wagers, without payout or bankroll details.
+A separate results message contains only dealer/player totals, each hand's
+outcome and wager, the round net, bankroll, and next-round settings. It contains
+no card ranks or suits. Only totals and wagers appear in both messages.
+Changing next-round hand count edits the results message. Dealing the next
+round creates a new table and leaves the previous round's final messages intact.
+Unusually large hand lists use inline pagination within the same two messages.
 
 The round-opening header includes the number of cards before the cut point.
 The random 10-20% reserve is excluded; reaching the cut point finishes the round
 before reshuffling. Dealer reveals and draws play back with asynchronous
-one-second pauses, followed by results and then the bankroll. Other users remain
+one-second pauses in the table message, followed by the separate results and
+bankroll message. Other users remain
 able to use the bot while one player's dealer animation runs.
 
 Each accepted action atomically saves the complete game in that user's JSON:
 shoe order, draw position, cut point, RNG state, private dealer card, split hands,
 wagers, bankroll, results, and transactions. State is loaded on demand, not kept
-in a long-lived game cache. Completion is saved before playback, so reopening
+in a long-lived game cache. Delivered setup/table/results message IDs are saved
+alongside the game, allowing typed actions and resume to edit the same messages.
+Receipt updates preserve the business revision, and late receipts are rejected.
+Deleted or uneditable messages are replaced and their new IDs are saved.
+Completion is saved before playback, so reopening
 `/game` after a restart or interrupted delivery resumes the saved game without
 drawing again or paying twice. Menu navigation preserves the game. Starting a
 replacement game requires choosing New game and confirming Start; it resets
@@ -163,10 +177,10 @@ No user/session state is stored in SQL or kept in a long-lived in-memory cache.
 Pending settings edits survive a restart. Buttons contain a document revision;
 duplicate/stale presses refresh the screen instead of reapplying a change.
 Corrupt or unsupported JSON files are reported without silently resetting them.
-Schema version 3 uses explicit enum strings, arrays, exact payout fractions,
-and decimal strings for game money. Version-1 settings and version-2 practice
-documents are read without resetting them; the next accepted update writes
-version 3 with optional practice and game snapshots. Private shoe/dealer data
+Schema version 4 uses explicit enum strings, arrays, exact payout fractions,
+decimal strings for game money, and data-only game message receipts. Settings,
+practice, and game documents from versions 1-3 are read without resetting them;
+the next accepted update writes version 4. Private shoe/dealer data
 stays in user JSON and is never included in public game messages or action buttons.
 SQLite continues to store only cached estimations. Game snapshots also retain
 card draw indices and a private face-assignment seed, so displayed ranks follow

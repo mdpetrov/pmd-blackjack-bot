@@ -45,6 +45,8 @@ class BotCallback:
                 "game_round",
                 "game_hands",
                 "game_action",
+                "game_table_page",
+                "game_results_page",
             }
         ):
             raise ValueError("Invalid callback payload")

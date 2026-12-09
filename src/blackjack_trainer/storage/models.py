@@ -35,7 +35,7 @@ type ScreenName = Literal[
     "game_setup",
     "tables",
 ]
-USER_SCHEMA_VERSION = 3
+USER_SCHEMA_VERSION = 4
 BOT_DEFAULT_RULES = replace(DEFAULT_RULES, insurance_allowed=False, even_money_allowed=False)
 _SCREENS = {
     "menu",
@@ -90,6 +90,41 @@ class NavigationState:
 
 
 @dataclass(frozen=True, slots=True)
+class GameMessageState:
+    """Last delivered game-message IDs; contains no Telegram or engine objects.
+
+    The context describes the delivered table, which may briefly precede the
+    current business state while a newly committed round is being displayed.
+    """
+
+    session_id: str | None = None
+    round_id: str | None = None
+    table_message_id: int | None = None
+    results_message_id: int | None = None
+    setup_message_id: int | None = None
+
+    def __post_init__(self) -> None:
+        for value in (self.session_id, self.round_id):
+            if value is not None and (
+                not isinstance(value, str)
+                or len(value) != 32
+                or any(character not in "0123456789abcdef" for character in value)
+            ):
+                raise ValueError("Invalid game message context")
+        for value in (self.table_message_id, self.results_message_id, self.setup_message_id):
+            if value is not None and (type(value) is not int or value < 1):
+                raise ValueError("Game message IDs must be positive integers")
+        if self.session_id is None and (
+            self.round_id is not None or self.table_message_id is not None
+        ):
+            raise ValueError("A game table or round requires a session context")
+        if self.results_message_id is not None and self.round_id is None:
+            raise ValueError("Game results require a round context")
+        if self.table_message_id is not None and self.table_message_id == self.results_message_id:
+            raise ValueError("Game table and results must use separate messages")
+
+
+@dataclass(frozen=True, slots=True)
 class UserDocument:
     user_id: int
     revision: int = 0
@@ -97,6 +132,7 @@ class UserDocument:
     state: NavigationState = NavigationState()
     practice: PracticeSnapshot | None = None
     game: GameSnapshot | None = None
+    game_messages: GameMessageState = GameMessageState()
 
     def __post_init__(self) -> None:
         validate_user_id(self.user_id)
@@ -110,6 +146,8 @@ class UserDocument:
             raise TypeError("Invalid practice snapshot")
         if self.game is not None and not isinstance(self.game, GameSnapshot):
             raise TypeError("Invalid game snapshot")
+        if not isinstance(self.game_messages, GameMessageState):
+            raise TypeError("Invalid game message state")
 
 
 def rules_to_json(rules: RuleSet) -> dict[str, JSONValue]:
@@ -172,6 +210,7 @@ def user_to_json(document: UserDocument) -> dict[str, JSONValue]:
         },
         "practice": practice_to_json(document.practice),
         "game": game_to_json(document.game),
+        "game_messages": game_messages_to_json(document.game_messages),
     }
 
 
@@ -179,13 +218,15 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
     if not isinstance(data, dict):
         raise ValueError("Invalid user document fields")
     version = data.get("schema_version")
-    if type(version) is not int or version not in (1, 2, USER_SCHEMA_VERSION):
+    if type(version) is not int or version not in (1, 2, 3, USER_SCHEMA_VERSION):
         raise ValueError("Unsupported user document schema")
     expected_fields = {"schema_version", "user_id", "revision", "settings", "state"}
     if version >= 2:
         expected_fields.add("practice")
     if version >= 3:
         expected_fields.add("game")
+    if version >= 4:
+        expected_fields.add("game_messages")
     if set(data) != expected_fields:
         raise ValueError("Invalid user document fields")
     if data["user_id"] != expected_user_id:
@@ -202,7 +243,27 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
         NavigationState(**state),
         practice_from_json(data.get("practice")),
         game_from_json(data.get("game")),
+        game_messages_from_json(data["game_messages"]) if version >= 4 else GameMessageState(),
     )
+
+
+def game_messages_to_json(messages: GameMessageState) -> dict[str, JSONValue]:
+    """Encode only singular Telegram message IDs and their game context."""
+    return {
+        "session_id": messages.session_id,
+        "round_id": messages.round_id,
+        "table_message_id": messages.table_message_id,
+        "results_message_id": messages.results_message_id,
+        "setup_message_id": messages.setup_message_id,
+    }
+
+
+def game_messages_from_json(data: object) -> GameMessageState:
+    """Reject malformed receipts without replacing the saved game or settings."""
+    keys = {"session_id", "round_id", "table_message_id", "results_message_id", "setup_message_id"}
+    if not isinstance(data, dict) or set(data) != keys:
+        raise ValueError("Invalid game message state fields")
+    return GameMessageState(**data)
 
 
 def practice_to_json(snapshot: PracticeSnapshot | None) -> JSONValue:

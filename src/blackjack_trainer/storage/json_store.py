@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from blackjack_trainer.storage.models import (
+    GameMessageState,
     UserDocument,
     user_from_json,
     user_to_json,
@@ -156,3 +157,47 @@ class JsonUserStore:
             raise ValueError("Invalid expected revision")
         async with self._locks.hold(user_id):
             return await finish_io(self._update, user_id, transform, expected_revision)
+
+    def _update_game_messages(
+        self,
+        user_id: int,
+        messages: GameMessageState,
+        expected_revision: int,
+    ) -> UserDocument:
+        current = self._read(user_id)
+        if current.revision != expected_revision:
+            raise StaleUserRevision("The saved screen has changed")
+        if messages != GameMessageState():
+            context = (None, None)
+            if current.game is not None:
+                engine = current.game.restore()
+                context = (engine.session_id, engine.round_id)
+            if (messages.session_id, messages.round_id) != context:
+                raise StaleUserRevision("The game message context has changed")
+        updated = replace(current, game_messages=messages)
+        try:
+            atomic_write_json(self.directory / f"{user_id}.json", user_to_json(updated))
+        except (OSError, ValueError, TypeError) as error:
+            raise StorageError(f"Cannot save game message state for user {user_id}") from error
+        return updated
+
+    async def update_game_messages(
+        self,
+        user_id: int,
+        messages: GameMessageState,
+        *,
+        expected_revision: int,
+    ) -> UserDocument:
+        """Save delivery receipts without invalidating the current action buttons.
+
+        Business revisions belong to game/navigation changes. Receipt writes
+        compare that revision and game context but preserve every business field.
+        A late delivery can therefore never overwrite a newer round's anchors.
+        """
+        validate_user_id(user_id)
+        if not isinstance(messages, GameMessageState):
+            raise TypeError("messages must be a GameMessageState")
+        if type(expected_revision) is not int or expected_revision < 0:
+            raise ValueError("Invalid expected revision")
+        async with self._locks.hold(user_id):
+            return await finish_io(self._update_game_messages, user_id, messages, expected_revision)

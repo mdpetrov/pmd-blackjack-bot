@@ -16,7 +16,12 @@ from blackjack_trainer.cards import RANKS, initial_shoe
 from blackjack_trainer.game.models import GAME_DEFAULT_RULES, Phase
 from blackjack_trainer.game.state import GameSnapshot, game_from_json, game_to_json
 from blackjack_trainer.storage.json_store import JsonUserStore
-from blackjack_trainer.storage.models import NavigationState, UserDocument, user_to_json
+from blackjack_trainer.storage.models import (
+    USER_SCHEMA_VERSION,
+    NavigationState,
+    UserDocument,
+    user_to_json,
+)
 
 
 def legacy_game(snapshot):
@@ -216,6 +221,6 @@ class LegacyFaceDocumentTests(unittest.IsolatedAsyncioTestCase):
             )
             updated = await store.update(42, lambda old: old)
             saved = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(saved["schema_version"], 3)
+            self.assertEqual(saved["schema_version"], USER_SCHEMA_VERSION)
             self.assertEqual(saved["game"]["schema_version"], 2)
             self.assertEqual(updated.game.view(), first_labels)

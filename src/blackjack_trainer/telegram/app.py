@@ -20,6 +20,7 @@ from aiogram.types import (
 
 from blackjack_trainer.storage.json_store import KeyedLocks, StorageError
 from blackjack_trainer.telegram.delivery import delivery
+from blackjack_trainer.telegram.game_transport import deliver_game
 from blackjack_trainer.telegram.service import FoundationService, Screen
 
 logger = logging.getLogger(__name__)
@@ -191,7 +192,10 @@ def create_dispatcher(service: FoundationService) -> Dispatcher:
                     screen = await service.command(user_id, command)
                 else:
                     screen = await service.text(user_id, text)
-                await _send_screen(bot, user_id, screen)
+                if screen.game is not None:
+                    await deliver_game(bot, user_id, screen, service)
+                else:
+                    await _send_screen(bot, user_id, screen)
             except StorageError:
                 logger.exception("User settings could not be loaded or saved")
                 await bot.send_message(user_id, service.texts.text("storage_error"))
@@ -210,9 +214,17 @@ def create_dispatcher(service: FoundationService) -> Dispatcher:
         async with presentation_locks.hold(user_id):
             try:
                 screen = await service.callback(user_id, query.data or "")
+                if screen.game is not None:
+                    await deliver_game(bot, user_id, screen, service, source=query.message)
+                    return
+                anchors = (await service.store.get(user_id)).game_messages
                 force_new = screen.notice in (
                     service.texts.text("stale"),
                     service.texts.text("invalid_button"),
+                ) or query.message.message_id in (
+                    anchors.table_message_id,
+                    anchors.results_message_id,
+                    anchors.setup_message_id,
                 )
                 await _edit_or_send(bot, user_id, query.message, screen, force_new=force_new)
             except StorageError:

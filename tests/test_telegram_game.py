@@ -1,6 +1,7 @@
 """Durable Telegram game actions use the finite engine and isolated per-user JSON."""
 
 import asyncio
+import re
 import sqlite3
 import unittest
 from collections import Counter
@@ -26,7 +27,9 @@ from blackjack_trainer.telegram.service import FoundationService
 def game_button(screen, action, argument=""):
     return next(
         button
-        for row in screen.rows
+        for row in (
+            screen.game.table_rows + screen.game.result_rows if screen.game else screen.rows
+        )
         for button in row
         if (
             BotCallback.decode(button.data).action,
@@ -98,15 +101,15 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(before.view().dealer_total)
         self.assertEqual(before.view().bankroll, Decimal("190.00"))
         self.assertFalse(hasattr(first, "cards"))
-        self.assertRegex(first.text, r"🎩 Dealer\n\[6[♠♥♦♣]\] \[\?\]")
-        self.assertIn("🃏 Hands\n▶️ Hand 1 · Total: 19", first.text)
-        self.assertIn("\n  Wager: $10.00", first.text)
+        self.assertRegex(first.game.table_text, r"🎩 Dealer\n\[6[♠♥♦♣]\] \[\?\]")
+        self.assertIn("🃏 Hands\n▶️ Hand 1 · Total: 19", first.game.table_text)
+        self.assertIn("\n  Wager: $10.00", first.game.table_text)
         self.service = FoundationService(
             JsonUserStore(self.root / "users"), evaluator=self.evaluator
         )
         resumed = await self.service.command(42, "game")
         self.assertEqual((await self.store.get(42)).game, before)
-        self.assertFalse(resumed.playback)
+        self.assertFalse(resumed.game.frames)
         await self.store.update(
             42,
             lambda old: replace(
@@ -122,7 +125,7 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(saved.view().phase, Phase.COMPLETE)
         self.assertFalse(saved.view().rules.dealer_hit_soft_17)
         self.assertEqual(saved.view().bankroll, Decimal("190.00"))
-        self.assertTrue(finished.playback)
+        self.assertTrue(finished.game.frames)
         existing = await self.store.get(42)
         denied = await self.service.callback(
             42, BotCallback(existing.revision, "game_start").encode()
@@ -131,7 +134,7 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.store.get(42), existing)
         warning = await self.click("game_setup", screen=finished)
         self.assertEqual((await self.store.get(42)).game, saved)
-        self.assertRegex(warning.text.lower(), r"(reset|replace|discard)")
+        self.assertRegex(warning.game.table_text.lower(), r"(reset|replace|discard)")
         self.assertTrue(game_button(warning, "game_resume"))
         with patch(
             "blackjack_trainer.telegram.game_service.new_game",
@@ -153,10 +156,14 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         await self.service.command(42, "game")
         response = await self.service.text(42, "hit")
         self.assertEqual((await self.store.get(42)).game.view().hands[0].cards, (5, 6, 2))
-        self.assertFalse(response.playback)
+        self.assertFalse(response.game.frames)
         self.assertEqual((await self.store.get(42)).game.view().version, before.view().version + 1)
         self.assertTrue(
-            all(len(button.data.encode("utf-8")) <= 64 for row in response.rows for button in row)
+            all(
+                len(button.data.encode("utf-8")) <= 64
+                for row in response.game.table_rows
+                for button in row
+            )
         )
 
     async def test_every_enabled_action_is_executed_and_disabled_actions_are_rejected(
@@ -182,7 +189,7 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         screen = await self.current()
         actions = {
             BotCallback.decode(button.data).argument
-            for row in screen.rows
+            for row in screen.game.table_rows
             for button in row
             if BotCallback.decode(button.data).action == "game_action"
         }
@@ -205,11 +212,11 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
                 initial.text, r"🃏 Hands\n▶️ Hand 1 · Total: \d+\n  \[[^\n]+\n  Wager: \$10.00"
             )
             complete = await self.click("game_action", "stand", user_id=user_id)
-            self.assertIn("🏁 Results", complete.text)
-            self.assertIn(f"{marker} Hand 1", complete.text)
-            self.assertIn(f"Net: ${profit}", complete.text)
-            self.assertIn(f"{trend} Round net: ${profit}", complete.text)
-            self.assertIn("💰 Available bankroll:", complete.text)
+            self.assertIn("🏁 Results", complete.game.result_text)
+            self.assertIn(f"{marker} Hand 1", complete.game.result_text)
+            self.assertNotIn("Returned:", complete.game.result_text)
+            self.assertIn(f"{trend} Round net: ${profit}", complete.game.result_text)
+            self.assertIn("💰 Available bankroll:", complete.game.result_text)
 
     async def test_early_surrender_continue_and_no_hole_card_player_blackjack(self):
         rules = replace(BOT_DEFAULT_RULES, surrender=SurrenderRule.EARLY)
@@ -233,12 +240,12 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             any(
                 "draw" in frame.text.lower() or "takes" in frame.text.lower()
-                for frame in completed.playback
+                for frame in completed.game.frames
             )
         )
-        self.assertIn("Bankroll: $190.00", completed.playback[0].text)
-        self.assertFalse(hasattr(completed.playback[0], "cards"))
-        self.assertRegex(completed.playback[0].text, r"🎩 Dealer\n\[A[♠♥♦♣]\]\n")
+        self.assertTrue(all("Bankroll:" not in frame.text for frame in completed.game.frames))
+        self.assertFalse(hasattr(completed.game.frames[0], "cards"))
+        self.assertRegex(completed.game.frames[0].text, r"🎩 Dealer\n\[A[♠♥♦♣]\]\n")
 
     async def test_three_base_hands_keep_independent_split_limits_and_deal_both_children(
         self,
@@ -279,7 +286,7 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
             sum(entry.kind == "settlement" for entry in complete.game.restore().transactions),
             1,
         )
-        self.assertEqual(sum(bool(reply.playback) for reply in replies), 1)
+        self.assertEqual(sum(bool(reply.game.frames) for reply in replies), 1)
         await self.click("game_round")
         next_round = await self.store.get(42)
         await self.service.callback(42, action)
@@ -385,8 +392,8 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
             sum(
                 "Shoe:" in text
                 for text in (
-                    cut_screen.text,
-                    *(frame.text for frame in cut_screen.playback),
+                    cut_screen.game.table_text,
+                    *(frame.text for frame in cut_screen.game.frames),
                 )
             ),
             1,
@@ -410,6 +417,17 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
             view = (await self.store.get(42)).game.view()
         self.assertEqual(len(view.hands), 15)
         self.assertFalse(hasattr(screen, "cards"))
-        self.assertIn("Hand 15", screen.text)
-        self.assertIn("🏁 Results", screen.text)
-        self.assertTrue(screen.text)
+        before = await self.store.get(42)
+        table_page = await self.click("game_table_page", "1", screen=screen)
+        self.assertEqual(await self.store.get(42), before)
+        self.assertEqual(table_page.game.target, "table")
+        self.assertIn("Hand 15", table_page.game.table_text)
+        self.assertNotIn("🏁 Results", table_page.game.table_text)
+        results_page = await self.click("game_results_page", "1", screen=screen)
+        self.assertEqual(await self.store.get(42), before)
+        self.assertEqual(results_page.game.target, "results")
+        self.assertIn("Hand 15", results_page.game.result_text)
+        self.assertNotRegex(results_page.game.result_text, r"[♠♥♦♣]|\[[^\]]+\]")
+        for text in (table_page.game.table_text, results_page.game.result_text):
+            self.assertLessEqual(len(re.findall(r"\bHand \d+", text)), 12)
+            self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 4096)
