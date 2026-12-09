@@ -6,8 +6,8 @@ infinite-deck draws. No third-party packages are required for terminal practice.
 ## Telegram bot
 
 The bot provides long-polling startup, a main menu, saved table rules, reset/back
-navigation, help, and decision practice. Game and EV-table buttons currently
-explain their upcoming functionality. Unanswered practice questions include a
+navigation, help, decision practice, and finite-shoe game simulation. EV-table
+navigation is still pending. Unanswered practice questions include a
 Pillow-rendered card image plus full text and controls. Existing CLI modes remain
 available and continue using text cards.
 
@@ -74,7 +74,7 @@ launcher; this reports the resolved storage paths and creates only the cache DB.
 Keep runtime JSON private to the bot and run only one bot process against it.
 Long polling does not require a public URL. Use Ctrl+C to stop a foreground run.
 
-In a private bot chat, use `/start` or `/menu`, `/practice`, `/settings`, `/help`, and `/cancel`.
+In a private bot chat, use `/start` or `/menu`, `/practice`, `/game`, `/settings`, `/help`, and `/cancel`.
 Settings are paginated; choose a field, select a preset or send a custom value.
 Successful edits save automatically. `/cancel` leaves the edit without changing
 its value. Rules are defaults for future sessions; deck count affects only finite
@@ -85,14 +85,20 @@ settings. English wording lives in `telegram/locales/en.json` for later translat
 
 Open Practice or `/practice`, then start a balanced or random session. Balanced
 visits hard hands, soft hands, and pairs once in every three questions; random
-uses independent infinite-deck card draws. Each question shows two player cards,
-one dealer upcard, a card-image preview, a rule summary, and only its legal action buttons. You can
-also type an action's English name. No chips or full hands are played out.
+uses independent infinite-deck card draws. The rule summary appears once when a
+new session starts. Each question shows two player cards, one dealer upcard,
+a card-image preview, and its legal action buttons. Brief dealer-check context
+remains with each relevant hand. Text card labels include decorative suits that
+stay the same when the question is answered or resumed; suits do not affect the
+value-based estimator. You can also type an action's English name. No chips or
+full hands are played out.
 
 After answering, the bot displays the optimal action(s), every legal action's
 EV as a percentage of the original wager, and the EV loss in percentage points.
-Numerical ties are accepted. It keeps the session's correct/answered counts,
-accuracy, and average EV loss. Next question advances only after an answer.
+Numerical ties are accepted. Action buttons and EV feedback use matching emoji
+labels. It keeps the session's correct/answered counts, accuracy, and average EV
+loss in saved state, without printing cumulative statistics on each question.
+Next question advances only after an answer.
 
 Each new unanswered question is delivered as an image followed by its full text
 and action buttons. Feedback updates the text controls, keeping the card image
@@ -108,6 +114,35 @@ restarting the bot pauses practice; Practice resumes the same exercise or
 feedback. New session opens balanced/random choices and explicitly resets the
 session score. Settings changes apply when a new session starts; they do not
 change the active question or session rules.
+
+### Telegram game
+
+Choose Play game or `/game` to create or resume a finite-shoe game. Open Settings
+before starting to choose the table rules and deck count (1-8, default 6). A new game
+uses your current settings; an existing game keeps its own rules. Insurance and
+even money are disabled. The starting bankroll is $200, each base-hand wager is
+$10, and replenishment is $200; these developer parameters are not player settings.
+
+Deal rounds with one to three base hands. Change the count between rounds; each
+base hand has its own maximum split allowance. Both new hands receive one card
+immediately after a split. Buttons offer only legal actions, including early
+surrender decisions when enabled. The active hand is highlighted in the image.
+Text scores show soft totals as `7/17`. A single visible dealer card has no score.
+
+The round-opening header includes the number of cards before the cut point.
+The random 10-20% reserve is excluded; reaching the cut point finishes the round
+before reshuffling. Dealer reveals and draws play back with asynchronous
+one-second pauses, followed by results and then the bankroll. Other users remain
+able to use the bot while one player's dealer animation runs.
+
+Each accepted action atomically saves the complete game in that user's JSON:
+shoe order, draw position, cut point, RNG state, private dealer card, split hands,
+wagers, bankroll, results, and transactions. State is loaded on demand, not kept
+in a long-lived game cache. Completion is saved before playback, so reopening
+`/game` after a restart or interrupted delivery resumes the saved game without
+drawing again or paying twice. Menu navigation preserves the game. Starting a
+replacement game requires choosing New game and confirming Start; it resets
+the bankroll and replaces the previous game.
 
 The bot reuses the CLI's generator and grading functions. Cache misses run in a
 bounded pool of two processes; identical in-flight calculations share work and
@@ -130,11 +165,12 @@ No user/session state is stored in SQL or kept in a long-lived in-memory cache.
 Pending settings edits survive a restart. Buttons contain a document revision;
 duplicate/stale presses refresh the screen instead of reapplying a change.
 Corrupt or unsupported JSON files are reported without silently resetting them.
-Schema version 2 uses explicit enum strings, arrays, and exact fraction objects.
-Existing version-1 settings are read without resetting or rewriting them; the
-next accepted change writes version 2 with an optional practice snapshot.
-Future saved game states will also use JSON, including private shoe/dealer data.
-Game-state persistence itself belongs to the later simulator integration step.
+Schema version 3 uses explicit enum strings, arrays, exact payout fractions,
+and decimal strings for game money. Version-1 settings and version-2 practice
+documents are read without resetting them; the next accepted update writes
+version 3 with optional practice and game snapshots. Private shoe/dealer data
+stays in user JSON and is never included in public game images or action buttons.
+SQLite continues to store only cached estimations.
 
 Telegram practice uses the asynchronous SQLite estimation cache; existing
 theory/CLI calculations continue using their current in-memory caches. Other
@@ -288,7 +324,7 @@ the next round. If the physical shoe actually runs out during a required draw,
 the entire round is voided, all committed wagers refunded, and a shuffle queued.
 
 `q`, EOF, or Ctrl+C exits. An unfinished round is reported as unfinished with its
-wagers still committed; game sessions are currently in memory and are not saved
+wagers still committed; CLI game sessions are in memory and are not saved
 when the process exits. `--rounds N` optionally ends after N rounds. The existing
 practice/theory modes remain infinite-deck exercises, separate from gameplay.
 

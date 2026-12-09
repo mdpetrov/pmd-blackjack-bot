@@ -45,7 +45,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"Foundation ready. JSON users: {service.store.directory.resolve()}")
                 print(f"Estimation cache: {cache.path.resolve()}")
                 print("Token source: TELEGRAM_BOT_TOKEN (present; value hidden).")
-                print("No Telegram connection made. Practice is available; game and tables are not connected yet.")
+                print("No Telegram connection made. Practice and game are available; tables are not connected yet.")
                 return
             await run_bot(token, service)
         finally:

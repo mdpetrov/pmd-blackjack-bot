@@ -40,7 +40,7 @@ class FoundationControllerTests(unittest.IsolatedAsyncioTestCase):
             screen = await self.service.callback(42, button_with(screen, 'Next').data)
         self.fail(f'Setting not found: {label}')
 
-    async def test_main_menu_opens_clear_future_modes_without_creating_game_state(self) -> None:
+    async def test_main_menu_opens_modes_without_starting_practice_or_game_implicitly(self) -> None:
         for label in ('Practice', 'Game', 'tables'):
             screen = await self.service.command(42, 'start')
             screen = await self.service.callback(42, button_with(screen, label).data)
@@ -49,6 +49,8 @@ class FoundationControllerTests(unittest.IsolatedAsyncioTestCase):
         document = await self.store.get(42)
         self.assertFalse(document.settings.rules.insurance_allowed)
         self.assertFalse(document.settings.rules.even_money_allowed)
+        self.assertIsNone(document.game)
+        self.assertIsNone(document.practice)
         self.assertEqual(list(self.directory.glob('*.json')), [self.directory / '42.json'])
 
     async def test_pending_custom_input_survives_service_restart(self) -> None:
@@ -205,6 +207,9 @@ if AIOGRAM_AVAILABLE:
 class TelegramDispatcherTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         from blackjack_trainer.telegram.app import create_dispatcher
+        pacing = patch('blackjack_trainer.telegram.delivery.delivery.interval', 0)
+        pacing.start()
+        self.addCleanup(pacing.stop)
         self.temporary = TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name) / 'users'

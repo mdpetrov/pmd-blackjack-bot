@@ -11,6 +11,8 @@ from blackjack_trainer.settings import GAME_RULE_OPTIONS, RuleOption, format_rul
 from blackjack_trainer.storage.json_store import JsonUserStore, StaleUserRevision
 from blackjack_trainer.storage.models import NavigationState, UserDocument, UserSettings
 from blackjack_trainer.telegram.callbacks import BotCallback
+from blackjack_trainer.telegram.game_service import GameInputError, apply_game_callback
+from blackjack_trainer.telegram.game_view import render_game
 from blackjack_trainer.telegram.practice_view import render_practice
 from blackjack_trainer.telegram.screens import Button, Screen
 from blackjack_trainer.telegram.texts import TextCatalog
@@ -58,14 +60,17 @@ class FoundationService:
             return ("3:2", "6:5")
         return ("any", "9,10,11", "10,11", "11", "none")
 
-    def render(self, document: UserDocument, *, notice: str | None = None) -> Screen:
+    def render(self, document: UserDocument, *, notice: str | None = None,
+               show_practice_rules: bool = False) -> Screen:
         t = self.texts.text
         def button(label: str, action: str, argument: str = "") -> Button:
             return Button(label, BotCallback(document.revision, action, argument).encode())
         menu_button = button(t("main_menu"), "menu")
         state = document.state
         if state.screen in ("practice", "practice_setup"):
-            return render_practice(document, self.texts, notice=notice)
+            return render_practice(document, self.texts, notice=notice, show_rules=show_practice_rules)
+        if state.screen in ("game", "game_setup"):
+            return render_game(document, self.texts, notice=notice)
         if state.screen == "menu":
             return Screen(f"{t('menu_title')}\n\n{t('menu_body')}", (
                 (button(t("practice"), "mode", "practice"), button(t("game"), "mode", "game")),
@@ -111,7 +116,7 @@ class FoundationService:
     async def command(self, user_id: int, command: str) -> Screen:
         name = command.lstrip("/").split("@", 1)[0].split(" ", 1)[0].lower()
         screen = ("settings" if name == "settings" else "help" if name == "help"
-                  else "practice" if name == "practice" else "menu")
+                  else "practice" if name == "practice" else "game" if name == "game" else "menu")
         document = await self.store.update(user_id, lambda old: replace(old, state=NavigationState(screen=screen)))
         return self.render(document)
 
@@ -158,6 +163,8 @@ class FoundationService:
             action = BotCallback.decode(data)
             if action.action.startswith("practice_"):
                 return await self._practice_callback(user_id, action)
+            if action.action.startswith("game_"):
+                return await self._game_callback(user_id, action)
             document = await self.store.update(user_id, lambda old: self._apply_callback(old, action),
                                                expected_revision=action.revision)
             notice = self.texts.text("saved") if action.action == "value" else (
@@ -165,11 +172,23 @@ class FoundationService:
             return self.render(document, notice=notice)
         except StaleUserRevision:
             return self.render(await self.store.get(user_id), notice=self.texts.text("stale"))
+        except GameInputError as error:
+            return self.render(await self.store.get(user_id), notice=self.texts.text(error.text_key))
         except EvaluationError:
             logger.exception("Practice estimation failed")
             return self.render(await self.store.get(user_id), notice=self.texts.text("practice_calculation_error"))
         except (ValueError, TypeError):
             return self.render(await self.store.get(user_id), notice=self.texts.text("invalid_button"))
+
+    async def _game_callback(self, user_id: int, action: BotCallback) -> Screen:
+        document = await self.store.get(user_id)
+        if document.revision != action.revision:
+            raise StaleUserRevision("The saved screen has changed")
+        transition = action.action in ("game_round", "game_action")
+        previous = document.game.view() if transition and document.game is not None else None
+        document = await self.store.update(user_id, lambda old: apply_game_callback(old, action),
+                                           expected_revision=action.revision)
+        return render_game(document, self.texts, previous=previous, round_start=action.action == "game_round")
 
     async def _practice_callback(self, user_id: int, action: BotCallback) -> Screen:
         document = await self.store.get(user_id)
@@ -205,13 +224,28 @@ class FoundationService:
         document = await self.store.update(user_id, lambda old: replace(old, practice=snapshot,
                                                                         state=NavigationState("practice")),
                                            expected_revision=action.revision)
-        return self.render(document)
+        return self.render(document, show_practice_rules=action.action == "practice_start")
 
     async def aclose(self) -> None:
         await self.practice.evaluator.aclose()
 
     async def text(self, user_id: int, value: str) -> Screen:
         document = await self.store.get(user_id)
+        if document.state.screen == "game" and document.game is not None:
+            view = document.game.view()
+            command = value.strip().casefold()
+            action = None
+            if command in view.legal_actions:
+                action = BotCallback(document.revision, "game_action", command)
+            elif command in ("deal", "next"):
+                action = BotCallback(document.revision, "game_round")
+            elif command.split()[:1] == ["hands"]:
+                parts = command.split()
+                if len(parts) == 2:
+                    action = BotCallback(document.revision, "game_hands", parts[1])
+            if action is not None:
+                return await self.callback(user_id, action.encode())
+            return self.render(document, notice=self.texts.text("game_use_buttons"))
         if document.state.screen == "practice" and document.practice is not None:
             practice = document.practice
             action = value.strip().casefold()

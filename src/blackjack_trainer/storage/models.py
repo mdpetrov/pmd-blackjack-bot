@@ -4,6 +4,8 @@ from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 from typing import Literal
 
+from blackjack_trainer.game.state import GameSnapshot, game_from_json, game_to_json
+
 from blackjack_trainer.practice.generator import GenerationMode, GeneratorSnapshot
 from blackjack_trainer.practice.models import Exercise, Feedback, HandCategory, SessionStats, Situation
 from blackjack_trainer.practice.state import PracticeSnapshot
@@ -11,10 +13,10 @@ from blackjack_trainer.rules import DEFAULT_RULES, DealerBlackjackLoss, DealerPr
 from blackjack_trainer.settings import GAME_RULE_OPTIONS
 
 type JSONValue = None | bool | int | float | str | list[JSONValue] | dict[str, JSONValue]
-type ScreenName = Literal["menu", "settings", "edit", "help", "practice", "practice_setup", "game", "tables"]
-USER_SCHEMA_VERSION = 2
+type ScreenName = Literal["menu", "settings", "edit", "help", "practice", "practice_setup", "game", "game_setup", "tables"]
+USER_SCHEMA_VERSION = 3
 BOT_DEFAULT_RULES = replace(DEFAULT_RULES, insurance_allowed=False, even_money_allowed=False)
-_SCREENS = {"menu", "settings", "edit", "help", "practice", "practice_setup", "game", "tables"}
+_SCREENS = {"menu", "settings", "edit", "help", "practice", "practice_setup", "game", "game_setup", "tables"}
 
 
 def validate_user_id(user_id: int) -> None:
@@ -61,6 +63,7 @@ class UserDocument:
     settings: UserSettings = UserSettings()
     state: NavigationState = NavigationState()
     practice: PracticeSnapshot | None = None
+    game: GameSnapshot | None = None
 
     def __post_init__(self) -> None:
         validate_user_id(self.user_id)
@@ -70,6 +73,8 @@ class UserDocument:
             raise TypeError("Invalid user settings or navigation state")
         if self.practice is not None and not isinstance(self.practice, PracticeSnapshot):
             raise TypeError("Invalid practice snapshot")
+        if self.game is not None and not isinstance(self.game, GameSnapshot):
+            raise TypeError("Invalid game snapshot")
 
 
 def rules_to_json(rules: RuleSet) -> dict[str, JSONValue]:
@@ -113,6 +118,7 @@ def user_to_json(document: UserDocument) -> dict[str, JSONValue]:
         "settings": {"rules": rules_to_json(document.settings.rules), "language": document.settings.language},
         "state": {"screen": document.state.screen, "page": document.state.page, "editing": document.state.editing},
         "practice": practice_to_json(document.practice),
+        "game": game_to_json(document.game),
     }
 
 
@@ -120,11 +126,13 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
     if not isinstance(data, dict):
         raise ValueError("Invalid user document fields")
     version = data.get("schema_version")
-    if type(version) is not int or version not in (1, USER_SCHEMA_VERSION):
+    if type(version) is not int or version not in (1, 2, USER_SCHEMA_VERSION):
         raise ValueError("Unsupported user document schema")
     expected_fields = {"schema_version", "user_id", "revision", "settings", "state"}
-    if version == USER_SCHEMA_VERSION:
+    if version >= 2:
         expected_fields.add("practice")
+    if version >= 3:
+        expected_fields.add("game")
     if set(data) != expected_fields:
         raise ValueError("Invalid user document fields")
     if data["user_id"] != expected_user_id:
@@ -136,7 +144,7 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
         raise ValueError("Invalid navigation fields")
     return UserDocument(data["user_id"], data["revision"],
                         UserSettings(rules_from_json(settings["rules"]), settings["language"]),
-                        NavigationState(**state), practice_from_json(data.get("practice")))
+                        NavigationState(**state), practice_from_json(data.get("practice")), game_from_json(data.get("game")))
 
 
 def practice_to_json(snapshot: PracticeSnapshot | None) -> JSONValue:

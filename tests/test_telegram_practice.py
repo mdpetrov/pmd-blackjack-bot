@@ -55,6 +55,14 @@ class SeededSessions(PracticeSessions):
         return await super().start(rules, mode, rng=Random(18) if rng is None else rng)
 
 
+ACTION_LABELS = {'stand': '🟩 Stand', 'hit': '🟦 Hit', 'double': '🟨 Double',
+                 'split': '🟪 Split', 'surrender': '🟥 Surrender'}
+
+
+def card_lines(screen):
+    return tuple(line for line in screen.text.splitlines() if line.startswith(('Dealer:', 'You:')))
+
+
 def buttons(screen):
     return [button for row in screen.rows for button in row]
 
@@ -86,7 +94,7 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         solution = self.evaluator.result or optimal_action(
             snapshot.exercise.situation.player_hand, (snapshot.exercise.situation.dealer_upcard,), snapshot.rules)
         selected = solution.best_action if action is None else action
-        return await self.service.callback(user_id, button(screen, selected.title()).data)
+        return await self.service.callback(user_id, button(screen, ACTION_LABELS[selected]).data)
 
     async def test_complete_practice_flow_hides_solution_until_answer(self) -> None:
         screen = await self.start()
@@ -97,6 +105,8 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('Best:', screen.text)
         self.assertNotIn('Action EV', screen.text)
         self.assertNotIn('$', screen.text)
+        self.assertNotIn('Session:', screen.text)
+        self.assertNotIn('Average EV loss:', screen.text)
         self.assertEqual({candidate.data.split(':')[3] for candidate in buttons(screen)
                           if ':practice_answer:' in candidate.data}, set(snapshot.exercise.legal_actions))
         self.assertTrue(all(len(candidate.data.encode('utf-8')) <= 64 for candidate in buttons(screen)))
@@ -108,12 +118,94 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Correct!', feedback.text)
         self.assertIn('Action EV', feedback.text)
         self.assertIn('percentage points', feedback.text)
+        self.assertNotIn('Session:', feedback.text)
+        self.assertNotIn('Average EV loss:', feedback.text)
         self.assertEqual(snapshot.stats, SessionStats(1, 1, 0.0))
         next_screen = await self.service.callback(42, button(feedback, 'Next question').data)
         next_snapshot = (await self.store.get(42)).practice
         self.assertNotEqual(snapshot.exercise.exercise_id, next_snapshot.exercise.exercise_id)
         self.assertEqual(next_snapshot.stats, snapshot.stats)
         self.assertIn('Question 2', next_screen.text)
+        self.assertNotIn('Session:', next_screen.text)
+
+    async def test_rules_appear_only_after_successful_new_session_start(self) -> None:
+        setup = await self.service.command(42, 'practice')
+        start_data = button(setup, 'Start balanced session').data
+        initial = await self.service.callback(42, start_data)
+        self.assertIn('Rules: S17', initial.text)
+        self.assertIn('Double:', initial.text)
+        self.assertIn('Split:', initial.text)
+        self.assertIn('Surrender:', initial.text)
+        stale = await self.service.callback(42, start_data)
+        self.assertEqual(stale.notice, self.service.texts.text('stale'))
+        retry = await self.service.text(42, 'not an action')
+        self.service = self.new_service()
+        resumed = await self.service.command(42, 'practice')
+        feedback = await self.answer(resumed)
+        next_question = await self.service.callback(42, button(feedback, 'Next question').data)
+        for screen in (stale, retry, resumed, feedback, next_question):
+            with self.subTest(screen=screen.text):
+                for heading in ('Rules:', 'Double:', 'Split:', 'Surrender:', 'Session rules stay fixed.'):
+                    self.assertFalse(any(line.startswith(heading) for line in screen.text.splitlines()))
+
+    async def test_decorative_suits_remain_stable_without_mutating_saved_cards_or_generator(self) -> None:
+        initial = await self.start()
+        snapshot = (await self.store.get(42)).practice
+        self.assertRegex(initial.text, r'Dealer: \[(?:A|10|[2-9])[♠♥♦♣]\]')
+        self.assertRegex(initial.text, r'You: \[(?:A|10|[2-9])[♠♥♦♣]\] \[(?:A|10|[2-9])[♠♥♦♣]\]')
+        dealer_line = card_lines(initial)[0]
+        self.assertNotIn('(', dealer_line)
+        self.service = self.new_service()
+        resumed = await self.service.command(42, 'practice')
+        self.assertEqual(card_lines(resumed), card_lines(initial))
+        self.assertEqual((await self.store.get(42)).practice, snapshot)
+        feedback = await self.answer(resumed)
+        self.assertEqual(card_lines(feedback), card_lines(initial))
+        saved = (await self.store.get(42)).practice
+        self.assertEqual(saved.exercise, snapshot.exercise)
+        self.assertEqual(saved.generator, snapshot.generator)
+
+    async def test_all_action_labels_have_expected_colors_with_plain_callback_keys(self) -> None:
+        rules = replace(BOT_DEFAULT_RULES, surrender=SurrenderRule.LATE)
+        exercise = Exercise('a' * 32, Situation((8, 8), 6), rules, tuple(ACTION_LABELS))
+        snapshot = PracticeSnapshot('b' * 32, rules, HandGenerator(rng=Random(1)).snapshot(), exercise)
+        document = await self.store.update(42, lambda old: replace(
+            old, practice=snapshot, state=NavigationState('practice')))
+        screen = self.service.render(document)
+        action_buttons = [candidate for candidate in buttons(screen) if ':practice_answer:' in candidate.data]
+        self.assertEqual([candidate.text for candidate in action_buttons], list(ACTION_LABELS.values()))
+        self.assertEqual([BotCallback.decode(candidate.data).argument for candidate in action_buttons],
+                         list(ACTION_LABELS))
+        for action, label in ACTION_LABELS.items():
+            self.assertEqual(self.service.texts.text(f'action_{action}'), label)
+        self.evaluator.result = StrategyResult(tuple((action, index / 10)
+                                                    for index, action in enumerate(ACTION_LABELS)))
+        feedback = await self.service.text(42, 'stand')
+        for label in ACTION_LABELS.values():
+            self.assertIn(f'{label}:', feedback.text)
+        self.assertIn('Your choice: 🟩 Stand', feedback.text)
+        self.assertNotIn('Session:', feedback.text)
+        persisted = json.loads((self.root / 'users/42.json').read_text(encoding='utf-8'))
+        self.assertEqual(persisted['practice']['stats']['answered'], 1)
+        self.assertEqual(persisted['practice']['stats']['correct'], 0)
+        self.assertAlmostEqual(persisted['practice']['stats']['total_ev_loss'], 0.4)
+
+    async def test_dealer_peek_and_blackjack_risk_context_remains_on_resumed_questions(self) -> None:
+        cases = ((BOT_DEFAULT_RULES, 'Dealer checked: no blackjack.'),
+                 (replace(BOT_DEFAULT_RULES, dealer_procedure=DealerProcedure.NO_HOLE_CARD),
+                  'Dealer blackjack remains possible.'),
+                 (replace(BOT_DEFAULT_RULES, surrender=SurrenderRule.EARLY),
+                  'Early surrender precedes the peek; all action EVs include dealer-blackjack risk.'))
+        for rules, expected in cases:
+            with self.subTest(procedure=rules.dealer_procedure, surrender=rules.surrender):
+                exercise = Exercise('a' * 32, Situation((11, 6), 11), rules, ('stand', 'hit'))
+                snapshot = PracticeSnapshot('b' * 32, rules, HandGenerator(rng=Random(1)).snapshot(), exercise)
+                document = await self.store.update(42, lambda old: replace(
+                    old, practice=snapshot, state=NavigationState('practice')))
+                screen = self.service.render(document)
+                self.assertIn(expected, screen.text)
+                self.assertNotIn('Rules:', screen.text)
+                self.assertNotIn('Session:', screen.text)
 
     async def test_random_mode_and_restart_keep_exact_unanswered_question(self) -> None:
         screen = await self.start('random')
@@ -123,7 +215,9 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         restored = await self.service.command(42, 'practice')
         self.assertEqual((await self.store.get(42)).practice, before)
         self.assertEqual(len(self.evaluator.calls), calls)
-        self.assertEqual(restored.text, screen.text)
+        self.assertEqual(card_lines(restored), card_lines(screen))
+        self.assertIn('Rules:', screen.text)
+        self.assertNotIn('Rules:', restored.text)
         self.assertIs(before.generator.mode, GenerationMode.RANDOM)
 
     async def test_feedback_and_balanced_cycle_survive_restarts(self) -> None:
@@ -151,7 +245,7 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
     async def test_duplicate_answers_and_next_buttons_count_once(self) -> None:
         screen = await self.start()
         snapshot = (await self.store.get(42)).practice
-        old_answer = button(screen, snapshot.exercise.legal_actions[0].title()).data
+        old_answer = button(screen, ACTION_LABELS[snapshot.exercise.legal_actions[0]]).data
         replies = await asyncio.gather(self.service.callback(42, old_answer), self.service.callback(42, old_answer))
         self.assertEqual((await self.store.get(42)).practice.stats.answered, 1)
         self.assertEqual(sum(reply.notice == self.service.texts.text('stale') for reply in replies), 1)
@@ -182,7 +276,7 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         saved = (await self.store.get(42)).practice
         self.assertEqual(saved.feedback.best_actions, ('stand', 'hit'))
         self.assertTrue(saved.feedback.is_correct)
-        self.assertIn('Best: Stand, Hit', feedback.text)
+        self.assertIn('Best: 🟩 Stand, 🟦 Hit', feedback.text)
         self.assertEqual(saved.stats.correct, 1)
 
     async def test_settings_changes_preserve_session_rules_until_new_session(self) -> None:
@@ -192,7 +286,8 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
             old.settings, rules=replace(old.settings.rules, dealer_hit_soft_17=True))))
         resumed = await self.service.command(42, 'practice')
         self.assertEqual((await self.store.get(42)).practice, original)
-        self.assertIn('S17', resumed.text)
+        self.assertNotIn('Rules:', resumed.text)
+        self.assertFalse((await self.store.get(42)).practice.rules.dealer_hit_soft_17)
         setup = await self.service.callback(42, button(resumed, 'New session').data)
         self.assertIn('resets', setup.text)
         fresh = await self.service.callback(42, button(setup, 'Start balanced session').data)
@@ -201,6 +296,8 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(snapshot.rules.dealer_hit_soft_17)
         self.assertEqual(snapshot.stats.answered, 0)
         self.assertIn('H17', fresh.text)
+        resumed_fresh = await self.service.command(42, 'practice')
+        self.assertNotIn('Rules:', resumed_fresh.text)
 
     async def test_new_session_setup_can_resume_instead_of_reset(self) -> None:
         screen = await self.start()
@@ -224,13 +321,14 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         before = await self.store.get(42)
         self.evaluator.failure = EvaluationError('worker failed')
         with self.assertLogs('blackjack_trainer.telegram.service', level='ERROR'):
-            response = await self.service.callback(42, button(screen, 'Stand').data)
+            response = await self.service.callback(42, button(screen, '🟩 Stand').data)
         self.assertEqual(response.notice, self.service.texts.text('practice_calculation_error'))
+        self.assertNotIn('Rules:', response.text)
         self.assertEqual(await self.store.get(42), before)
 
     async def test_failed_save_can_retry_answer_without_double_scoring(self) -> None:
         screen = await self.start()
-        action = button(screen, 'Stand').data
+        action = button(screen, '🟩 Stand').data
         before = (self.root / 'users/42.json').read_bytes()
         with patch('blackjack_trainer.storage.json_store.os.replace', side_effect=OSError('disk failure')):
             with self.assertRaises(StorageError):
@@ -254,7 +352,7 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
     async def test_text_action_and_cancel_resume_preserve_score(self) -> None:
         await self.start()
         feedback = await self.service.text(42, 'stand')
-        self.assertIn('Your choice: Stand', feedback.text)
+        self.assertIn('Your choice: 🟩 Stand', feedback.text)
         await self.service.command(42, 'cancel')
         await self.service.command(42, 'start')
         restored = await self.service.command(42, 'practice')
@@ -269,16 +367,17 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         saved = PracticeSnapshot('b' * 32, rules, HandGenerator(rng=Random(1)).snapshot(), exercise)
         document = await self.store.update(42, lambda old: replace(old, practice=saved, state=NavigationState('practice')))
         screen = self.service.render(document)
-        self.assertIn('You: [A] [6] (7/17)', screen.text)
-        self.assertIn('Dealer: [6]\n', screen.text)
+        self.assertIn('You: [A♥] [6♦] (7/17)', screen.text)
+        self.assertIn('Dealer: [6♠]\n', screen.text)
         self.assertNotIn('blackjack remains possible', screen.text)
         self.assertEqual([candidate.text for candidate in buttons(screen) if ':practice_answer:' in candidate.data],
-                         ['Stand', 'Hit'])
+                         ['🟩 Stand', '🟦 Hit'])
 
     async def test_existing_version_one_settings_migrate_without_reset(self) -> None:
         source = user_to_json(UserDocument(42, revision=8))
         source['schema_version'] = 1
         source.pop('practice')
+        source.pop('game')
         source['settings']['rules']['number_of_decks'] = 8
         self.store.directory.mkdir()
         path = self.store.directory / '42.json'
@@ -385,6 +484,9 @@ if HAS_AIOGRAM:
 class PracticeDispatcherTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         from blackjack_trainer.telegram.app import create_dispatcher
+        pacing = patch('blackjack_trainer.telegram.delivery.delivery.interval', 0)
+        pacing.start()
+        self.addCleanup(pacing.stop)
         self.temporary = TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -421,13 +523,13 @@ class PracticeDispatcherTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(calls[0], AnswerCallbackQuery)
         question = self.session.messages[-1]
         self.assertNotIn('Action EV', question.text)
-        await self.click(question, 'Stand')
+        await self.click(question, '🟩 Stand')
         feedback = self.session.messages[-1]
-        self.assertIn('Your choice: Stand', feedback.text)
+        self.assertIn('Your choice: 🟩 Stand', feedback.text)
         self.assertEqual((await self.store.get(42)).practice.stats.answered, 1)
         await self.click(feedback, 'Next question')
         current = (await self.store.get(42)).practice
-        await self.click(question, 'Hit')
+        await self.click(question, '🟦 Hit')
         self.assertEqual((await self.store.get(42)).practice, current)
         self.assertIn('screen has changed', self.session.messages[-1].text)
 
@@ -441,7 +543,7 @@ class PracticeDispatcherTests(unittest.IsolatedAsyncioTestCase):
         self.dispatcher = create_dispatcher(self.service)
         resumed = await self.message('/practice')
         self.assertEqual((await self.store.get(42)).practice, saved)
-        self.assertIn('Your choice: Hit', resumed.text)
+        self.assertIn('Your choice: 🟦 Hit', resumed.text)
 
     async def test_calculating_user_does_not_block_another_user_and_is_acknowledged(self) -> None:
         setup = await self.message('/practice')

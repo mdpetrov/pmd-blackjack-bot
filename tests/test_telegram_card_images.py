@@ -29,6 +29,9 @@ if HAS_IMAGES:
 class TelegramCardImageTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         from blackjack_trainer.telegram.app import create_dispatcher
+        pacing = patch('blackjack_trainer.telegram.delivery.delivery.interval', 0)
+        pacing.start()
+        self.addCleanup(pacing.stop)
         self.temporary = TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -80,6 +83,8 @@ class TelegramCardImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Dealer:', question.text)
         self.assertIn('You:', question.text)
         self.assertNotIn('Action EV', question.text)
+        self.assertIn('Rules:', question.text)
+        self.assertNotIn('Session:', question.text)
         self.assertIsNone(calls[-1].reply_markup)
         document = await self.store.get(42)
         artwork = self.service.render(document).cards
@@ -92,30 +97,34 @@ class TelegramCardImageTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_answer_edits_text_without_uploading_the_same_image_again(self) -> None:
         question, _ = await self.start_question()
-        calls = await self.click(question, 'Stand')
+        calls = await self.click(question, '🟩 Stand')
         self.assertEqual([type(call) for call in calls], [AnswerCallbackQuery, EditMessageText])
         feedback = self.session.messages[-1]
         self.assertIn('Action EV', feedback.text)
-        self.assertIn('Your choice: Stand', feedback.text)
+        self.assertIn('Your choice: 🟩 Stand', feedback.text)
+        self.assertNotIn('Rules:', feedback.text)
+        self.assertNotIn('Session:', feedback.text)
         self.assertEqual((await self.store.get(42)).practice.stats.answered, 1)
         self.assertIsNone(self.service.render(await self.store.get(42)).cards)
 
     async def test_next_question_gets_new_pair_and_only_then_retires_old_controls(self) -> None:
         question, _ = await self.start_question()
-        await self.click(question, 'Stand')
+        await self.click(question, '🟩 Stand')
         feedback = self.session.messages[-1]
         calls = await self.click(feedback, 'Next question')
         self.assertEqual([type(call) for call in calls],
                          [AnswerCallbackQuery, SendPhoto, SendMessage, EditMessageReplyMarkup])
         self.assertEqual(calls[-1].message_id, feedback.message_id)
         self.assertIn('Question 2', self.session.messages[-1].text)
+        self.assertNotIn('Rules:', self.session.messages[-1].text)
+        self.assertNotIn('Session:', self.session.messages[-1].text)
         self.assertNotEqual(self.session.messages[-1].message_id, feedback.message_id)
 
     async def test_long_rule_feedback_text_is_not_truncated_to_photo_caption_limit(self) -> None:
         from blackjack_trainer.telegram.app import _send_screen
         full_text = 'Rules and feedback\n' + 'Long custom rule. ' * 100
         self.assertGreater(len(full_text), 1024)
-        screen = Screen(full_text, ((Button('Stand', 'b:1:practice_answer:stand'),),), cards=self.table)
+        screen = Screen(full_text, ((Button('🟩 Stand', 'b:1:practice_answer:stand'),),), cards=self.table)
         await _send_screen(self.bot, 42, screen)
         self.assertIsInstance(self.session.calls[0], SendPhoto)
         self.assertIsNone(self.session.calls[0].caption)
@@ -146,7 +155,7 @@ class TelegramCardImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('You:', self.session.messages[-1].text)
         self.assertIsNotNone(self.session.messages[-1].reply_markup)
         self.assertIsNone((await self.store.get(42)).practice.feedback)
-        await self.click(self.session.messages[-1], 'Stand')
+        await self.click(self.session.messages[-1], '🟩 Stand')
         self.assertEqual((await self.store.get(42)).practice.stats.answered, 1)
 
     async def test_photo_delivery_failure_keeps_saved_question_playable(self) -> None:
@@ -165,28 +174,29 @@ class TelegramCardImageTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('Dealer:', question.text)
                 self.assertIn('You:', question.text)
                 self.assertIsNotNone(question.reply_markup)
-                await self.click(question, 'Stand')
+                await self.click(question, '🟩 Stand')
                 self.assertEqual((await self.store.get(42)).practice.stats.answered, 1)
 
     async def test_stale_question_refreshes_new_pair_without_regrading(self) -> None:
         old_question, _ = await self.start_question()
-        await self.click(old_question, 'Stand')
+        await self.click(old_question, '🟩 Stand')
         await self.click(self.session.messages[-1], 'Next question')
         before = await self.store.get(42)
-        calls = await self.click(old_question, 'Hit')
+        calls = await self.click(old_question, '🟦 Hit')
         self.assertEqual(await self.store.get(42), before)
         self.assertTrue(any(isinstance(call, SendPhoto) for call in calls))
         self.assertFalse(any(isinstance(call, EditMessageText) for call in calls))
         self.assertIn('screen has changed', self.session.messages[-1].text)
         self.assertIn('Question 2', self.session.messages[-1].text)
+        self.assertNotIn('Rules:', self.session.messages[-1].text)
 
     async def test_stale_feedback_is_sent_fresh_instead_of_beneath_an_old_image(self) -> None:
         old_question, _ = await self.start_question()
-        await self.click(old_question, 'Stand')
+        await self.click(old_question, '🟩 Stand')
         await self.click(self.session.messages[-1], 'Next question')
-        await self.click(self.session.messages[-1], 'Stand')
+        await self.click(self.session.messages[-1], '🟩 Stand')
         before = await self.store.get(42)
-        calls = await self.click(old_question, 'Hit')
+        calls = await self.click(old_question, '🟦 Hit')
         self.assertEqual(await self.store.get(42), before)
         self.assertTrue(any(isinstance(call, SendMessage) for call in calls))
         self.assertFalse(any(isinstance(call, (SendPhoto, EditMessageText)) for call in calls))
@@ -195,7 +205,7 @@ class TelegramCardImageTests(unittest.IsolatedAsyncioTestCase):
     async def test_deleted_feedback_source_recovers_without_regrading_or_reupload(self) -> None:
         question, _ = await self.start_question()
         self.session.fail_next_edit = 'Bad Request: message to edit not found'
-        calls = await self.click(question, 'Stand')
+        calls = await self.click(question, '🟩 Stand')
         self.assertTrue(any(isinstance(call, EditMessageText) for call in calls))
         self.assertTrue(any(isinstance(call, SendMessage) for call in calls))
         self.assertFalse(any(isinstance(call, SendPhoto) for call in calls))
@@ -206,14 +216,14 @@ class TelegramCardImageTests(unittest.IsolatedAsyncioTestCase):
         question, _ = await self.start_question()
         photo = next(message for message in self.session.messages if message.photo)
         legacy_photo_control = photo.model_copy(update={'reply_markup': question.reply_markup})
-        calls = await self.click(legacy_photo_control, 'Stand')
+        calls = await self.click(legacy_photo_control, '🟩 Stand')
         self.assertTrue(any(isinstance(call, SendMessage) for call in calls))
         self.assertFalse(any(isinstance(call, EditMessageText) for call in calls))
         self.assertIn('Action EV', self.session.messages[-1].text)
 
     async def test_keyboard_cleanup_failure_does_not_hide_delivered_next_question(self) -> None:
         question, _ = await self.start_question()
-        await self.click(question, 'Stand')
+        await self.click(question, '🟩 Stand')
         self.session.fail_next_markup = "Bad Request: message can't be edited"
         await self.click(self.session.messages[-1], 'Next question')
         self.assertIn('Question 2', self.session.messages[-1].text)
