@@ -3,6 +3,7 @@
 import json
 import unittest
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ from blackjack_trainer.practice.models import Exercise, Situation
 from blackjack_trainer.practice.state import PracticeSnapshot
 from blackjack_trainer.storage.json_store import JsonUserStore, StaleUserRevision, StorageError
 from blackjack_trainer.storage.models import (
+    USER_SCHEMA_VERSION,
     GameMessageState,
     NavigationState,
     UserDocument,
@@ -68,7 +70,10 @@ class GameMessageStoreTests(unittest.IsolatedAsyncioTestCase):
         document = await self.store.update(
             42,
             lambda old: replace(
-                old, game=GameSnapshot.capture(engine), state=NavigationState("game")
+                old,
+                game=GameSnapshot.capture(engine),
+                bankroll=engine.bankroll,
+                state=NavigationState("game"),
             ),
         )
         return document
@@ -85,7 +90,7 @@ class GameMessageStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved.revision, before.revision)
         self.assertEqual(saved.game, before.game)
         payload = json.loads((self.root / "42.json").read_text(encoding="utf-8"))
-        self.assertEqual(payload["schema_version"], 4)
+        self.assertEqual(payload["schema_version"], USER_SCHEMA_VERSION)
         self.assertEqual(payload["game_messages"]["table_message_id"], 100)
 
     async def test_stale_revision_or_wrong_round_never_overwrites_current_receipts(self):
@@ -145,7 +150,7 @@ class GameMessageStoreTests(unittest.IsolatedAsyncioTestCase):
         await self.store.update_game_messages(42, old, expected_revision=before.revision)
         engine = ordered_engine((8, 10, 8, 7, 3, 10))
         changed = await self.store.update(
-            42, lambda doc: replace(doc, game=GameSnapshot.capture(engine))
+            42, lambda doc: replace(doc, game=GameSnapshot.capture(engine), bankroll=engine.bankroll)
         )
         self.assertEqual((await self.store.get(42)).game_messages, old)
         self.assertNotEqual(changed.game.view().session_id, old.session_id)
@@ -157,7 +162,7 @@ class GameMessageStoreTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cleared.game_messages, GameMessageState())
         self.assertEqual(cleared.game, changed.game)
 
-    async def test_legacy_user_versions_one_two_three_preserve_business_data_without_eager_rewrite(
+    async def test_legacy_user_versions_one_two_three_four_preserve_business_data_without_eager_rewrite(
         self,
     ):
         engine = ordered_engine()
@@ -171,17 +176,20 @@ class GameMessageStoreTests(unittest.IsolatedAsyncioTestCase):
             UserDocument(42, revision=7),
             practice=practice,
             game=GameSnapshot.capture(engine),
+            bankroll=engine.bankroll,
             state=NavigationState("game"),
         )
-        for version in (1, 2, 3):
+        for version in (1, 2, 3, 4):
             with self.subTest(version=version):
                 payload = user_to_json(original)
                 payload["schema_version"] = version
-                payload.pop("game_messages")
+                payload.pop("bankroll")
+                if version < 4:
+                    payload.pop("game_messages")
                 expected = original
                 if version < 3:
                     payload.pop("game")
-                    expected = replace(expected, game=None)
+                    expected = replace(expected, game=None, bankroll=Decimal("200.00"))
                 if version < 2:
                     payload.pop("practice")
                     expected = replace(expected, practice=None)
@@ -193,7 +201,7 @@ class GameMessageStoreTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(path.read_text(encoding="utf-8"), contents)
                 saved = await self.store.update(42, lambda old: old)
                 migrated = json.loads(path.read_text(encoding="utf-8"))
-                self.assertEqual(migrated["schema_version"], 4)
+                self.assertEqual(migrated["schema_version"], USER_SCHEMA_VERSION)
                 self.assertEqual(user_from_json(migrated, expected_user_id=42), saved)
                 self.assertEqual(saved.practice, expected.practice)
                 self.assertEqual(saved.game, expected.game)

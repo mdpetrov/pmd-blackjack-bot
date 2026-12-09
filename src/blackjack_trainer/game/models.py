@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Literal
 
 from blackjack_trainer.cards import CardValue
-from blackjack_trainer.rules import DEFAULT_RULES, RuleSet
+from blackjack_trainer.rules import DEFAULT_RULES, RuleSet, SurrenderRule
 
 GAME_DEFAULT_RULES = replace(DEFAULT_RULES, insurance_allowed=False, even_money_allowed=False)
 MAX_BASE_HANDS = 3
@@ -75,6 +75,7 @@ class HandView:
     # Zero-based original betting position, shared by all its split descendants.
     base_hand_index: int = 0
     card_labels: tuple[str, ...] = ()
+    surrender: SurrenderRule | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +103,7 @@ class DealerEvent:
     soft: bool
     cards_remaining: int
     card_labels: tuple[str, ...] = ()
+    playable_cards_remaining: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,3 +137,4 @@ class GameView:
     # Selected base hands for the next round; changeable only between rounds.
     base_hands: int = 1
     dealer_labels: tuple[str, ...] = ()
+    playable_cards_remaining: int = 0

@@ -230,7 +230,7 @@ def _transactions_from_json(data: object, game: GameEngine) -> list[Transaction]
         if balance != entry.balance or balance < 0:
             raise ValueError("Invalid saved transaction balance")
         if (
-            entry.kind != "initial_bankroll"
+            entry.kind not in ("initial_bankroll", "replenishment")
             and entry.round_id is None
             or entry.kind == "replenishment"
             and entry.amount != game.economy.replenishment
@@ -246,8 +246,8 @@ def _transactions_from_json(data: object, game: GameEngine) -> list[Transaction]
         or result[0]
         != Transaction(
             "initial_bankroll",
-            game.economy.starting_bankroll,
-            game.economy.starting_bankroll,
+            game.opening_bankroll,
+            game.opening_bankroll,
             None,
         )
         or balance != game.bankroll
@@ -314,7 +314,18 @@ def _events_from_json(data: object, game: GameEngine) -> list[DealerEvent]:
         ):
             raise ValueError("Invalid saved dealer event visibility")
         labels = game._card_labels(game.dealer_card_indices[: len(cards)])
-        result.append(DealerEvent(value["kind"], cards, total, bool(soft), remaining, labels))
+        reserve = len(game.shoe._cards) - game.shoe._cut_index
+        result.append(
+            DealerEvent(
+                value["kind"],
+                cards,
+                total,
+                bool(soft),
+                remaining,
+                labels,
+                max(0, remaining - reserve),
+            )
+        )
         previous_remaining = remaining
     return result
 
@@ -463,7 +474,7 @@ def _decode(data: object) -> GameEngine:
     if not isinstance(data, dict):
         raise ValueError("Invalid saved game fields")
     version = data.get("schema_version")
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError("Unsupported saved game schema")
     keys = {
         "schema_version",
@@ -491,6 +502,8 @@ def _decode(data: object) -> GameEngine:
     if version >= 2:
         keys.add("dealer_card_indices")
         keys.add("card_identity_seed")
+    if version >= 3:
+        keys.add("opening_bankroll")
     value = _object(data, keys)
     game = GameEngine.__new__(GameEngine)
     game.rules = rules_from_json(value["rules"])
@@ -499,6 +512,11 @@ def _decode(data: object) -> GameEngine:
     if game.rules.insurance_allowed or game.rules.even_money_allowed:
         raise ValueError("Insurance and even money are disabled")
     game.economy = _economy_from_json(value["economy"])
+    game.opening_bankroll = (
+        _money(value["opening_bankroll"])
+        if version >= 3
+        else game.economy.starting_bankroll
+    )
     game.shoe = _shoe_from_json(value["shoe"], game.rules.number_of_decks)
     game.session_id = _identifier(value["session_id"])
     game.card_identity_seed = (
@@ -548,7 +566,8 @@ def _encode(game: GameEngine) -> dict:
 
     random_state = game.shoe._rng.getstate()
     return {
-        "schema_version": 2,
+        "schema_version": 3,
+        "opening_bankroll": str(game.opening_bankroll),
         "rules": rules_to_json(game.rules),
         "economy": {
             key: str(getattr(game.economy, key))

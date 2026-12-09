@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from decimal import Decimal
 from random import Random
 from threading import RLock
 from typing import Protocol
@@ -68,8 +69,16 @@ class GameService:
         rng: Random | None = None,
         shoe: FiniteShoe | None = None,
         base_hands: int = 1,
+        initial_bankroll: Decimal | None = None,
     ) -> GameView:
-        game = GameEngine(rules, economy, rng=rng, shoe=shoe, base_hands=base_hands)
+        game = GameEngine(
+            rules,
+            economy,
+            rng=rng,
+            shoe=shoe,
+            base_hands=base_hands,
+            initial_bankroll=initial_bankroll,
+        )
         with self._guard:
             self._locks[game.session_id] = RLock()
             self._store.save(game)
@@ -94,6 +103,15 @@ class GameService:
             if expected_version != game.version:
                 raise StaleGameRequest("The game has changed; refresh its view")
             game.start_round()
+            self._store.save(game)
+            return game.view()
+
+    def refill_bankroll(self, session_id: str, *, expected_version: int) -> GameView:
+        """Explicit version-guarded refill; repeated requests cannot add money twice."""
+        with self._session(session_id) as game:
+            if expected_version != game.version:
+                raise StaleGameRequest("The game has changed; refresh its view")
+            game.refill_bankroll()
             self._store.save(game)
             return game.view()
 

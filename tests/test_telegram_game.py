@@ -81,7 +81,9 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone((await self.store.get(user_id)).game)
         with patch(
             "blackjack_trainer.telegram.game_service.new_game",
-            side_effect=lambda selected: ordered_engine(cards, rules=selected, cut_index=cut_index),
+            side_effect=lambda selected, initial_bankroll=None: ordered_engine(
+                cards, rules=selected, cut_index=cut_index, initial_bankroll=initial_bankroll
+            ),
         ):
             ready = await self.click("game_start", screen=setup, user_id=user_id)
         game = (await self.store.get(user_id)).game.view()
@@ -101,7 +103,7 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(before.view().dealer_total)
         self.assertEqual(before.view().bankroll, Decimal("190.00"))
         self.assertFalse(hasattr(first, "cards"))
-        self.assertRegex(first.game.table_text, r"🎩 Dealer\n\[6[♠♥♦♣]\] \[\?\]")
+        self.assertRegex(first.game.table_text, r"🎩 Dealer\n\[6(?:♠|♥️|♦️|♣)\] \[\?\]")
         self.assertIn("🃏 Hands\n▶️ Hand 1 · Total: 19", first.game.table_text)
         self.assertIn("\n  Wager: $10.00", first.game.table_text)
         self.service = FoundationService(
@@ -138,13 +140,16 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(game_button(warning, "game_resume"))
         with patch(
             "blackjack_trainer.telegram.game_service.new_game",
-            side_effect=lambda rules: ordered_engine(rules=rules),
+            side_effect=lambda rules, initial_bankroll=None: ordered_engine(
+                rules=rules, initial_bankroll=initial_bankroll
+            ),
         ):
             await self.click("game_start", screen=warning)
         fresh = (await self.store.get(42)).game.view()
         self.assertNotEqual(fresh.session_id, before.view().session_id)
         self.assertTrue(fresh.rules.dealer_hit_soft_17)
-        self.assertEqual(fresh.bankroll, Decimal("200.00"))
+        self.assertEqual(fresh.bankroll, saved.view().bankroll)
+        self.assertEqual((await self.store.get(42)).bankroll, saved.view().bankroll)
 
     async def test_practice_and_game_resume_independently_and_typed_game_commands_keep_versions(
         self,
@@ -216,7 +221,7 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(f"{marker} Hand 1", complete.game.result_text)
             self.assertNotIn("Returned:", complete.game.result_text)
             self.assertIn(f"{trend} Round net: ${profit}", complete.game.result_text)
-            self.assertIn("💰 Available bankroll:", complete.game.result_text)
+            self.assertIn("💰 Bankroll:", complete.game.result_text)
 
     async def test_early_surrender_continue_and_no_hole_card_player_blackjack(self):
         rules = replace(BOT_DEFAULT_RULES, surrender=SurrenderRule.EARLY)
@@ -243,9 +248,9 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
                 for frame in completed.game.frames
             )
         )
-        self.assertTrue(all("Bankroll:" not in frame.text for frame in completed.game.frames))
+        self.assertTrue(all("Bankroll:" in frame.text for frame in completed.game.frames))
         self.assertFalse(hasattr(completed.game.frames[0], "cards"))
-        self.assertRegex(completed.game.frames[0].text, r"🎩 Dealer\n\[A[♠♥♦♣]\]\n")
+        self.assertRegex(completed.game.frames[0].text, r"🎩 Dealer\n\[A(?:♠|♥️|♦️|♣)\]\n")
 
     async def test_three_base_hands_keep_independent_split_limits_and_deal_both_children(
         self,
@@ -382,22 +387,17 @@ class TelegramGameTests(unittest.IsolatedAsyncioTestCase):
             JsonUserStore(self.root / "users"), evaluator=self.evaluator
         )
         await self.service.command(42, "game")
+        self.assertEqual((await self.store.get(42)).bankroll, Decimal("0.00"))
+        await self.click("game_refill")
+        self.assertEqual((await self.store.get(42)).bankroll, Decimal("200.00"))
         await self.click("game_round")
         view = (await self.store.get(42)).game.view()
         self.assertEqual(view.bankroll, Decimal("190.00"))
         self.assertEqual(view.replenishments, 1)
         cut_screen = await self.start((10, 6, 9, 10, 5), cut_index=4, user_id=43)
         self.assertEqual((await self.store.get(43)).game.view().round_start_cards_remaining, 4)
-        self.assertEqual(
-            sum(
-                "Shoe:" in text
-                for text in (
-                    cut_screen.game.table_text,
-                    *(frame.text for frame in cut_screen.game.frames),
-                )
-            ),
-            1,
-        )
+        self.assertIn("Shoe: 0", cut_screen.game.table_text)
+        self.assertTrue(all("Shoe:" in frame.text for frame in cut_screen.game.frames))
         await self.click("game_action", "stand", user_id=43)
         self.assertTrue((await self.store.get(43)).game.view().shuffle_pending)
         await self.click("game_round", user_id=43)

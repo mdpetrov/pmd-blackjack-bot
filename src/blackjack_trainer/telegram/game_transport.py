@@ -136,17 +136,14 @@ async def _deliver(
     result_id = old.results_message_id if same_scope else None
     if table_id is None and presentation.round_id is None:
         table_id = old.setup_message_id
-    if not reuse:
-        await _retire(bot, user_id, old.table_message_id)
-        await _retire(bot, user_id, old.results_message_id)
+    retired_ids = set() if reuse else {old.table_message_id, old.results_message_id}
     messages = GameMessageState(presentation.session_id, presentation.round_id, table_id, result_id)
     frames = presentation.frames
     update_table = presentation.target != "results" or table_id is None
     if update_table:
-        if frames:
-            await _retire(bot, user_id, table_id)
-        for frame in frames:
-            await asyncio.sleep(frame.delay_seconds)
+        for index, frame in enumerate(frames):
+            if index:
+                await asyncio.sleep(frame.delay_seconds)
             try:
                 changed_id = await _anchor(bot, user_id, table_id, Screen(frame.text, ()))
             except (TelegramNetworkError, TelegramServerError, TelegramRetryAfter):
@@ -178,8 +175,6 @@ async def _deliver(
             Screen(presentation.result_text, presentation.result_rows, screen.notice),
         )
         messages = await save(replace(messages, results_message_id=result_id))
-    if source_id is not None and source_id not in (
-        messages.table_message_id,
-        messages.results_message_id,
-    ):
-        await _retire(bot, user_id, source_id)
+    retired_ids.add(source_id)
+    for message_id in retired_ids - {messages.table_message_id, messages.results_message_id}:
+        await _retire(bot, user_id, message_id)

@@ -65,9 +65,20 @@ class GameEngine:
         rng: Random | None = None,
         shoe: FiniteShoe | None = None,
         base_hands: int = 1,
+        initial_bankroll: Decimal | None = None,
     ) -> None:
         if not isinstance(rules, RuleSet):
             raise TypeError("rules must be a RuleSet")
+        if not isinstance(economy, GameEconomy):
+            raise TypeError("economy must be a GameEconomy")
+        opening = economy.starting_bankroll if initial_bankroll is None else initial_bankroll
+        if not isinstance(opening, Decimal):
+            raise TypeError("initial_bankroll must be a Decimal")
+        try:
+            if not opening.is_finite() or opening < 0 or opening != economy.money(opening):
+                raise ValueError("Initial bankroll must be finite, non-negative whole cents")
+        except ArithmeticError as error:
+            raise ValueError("Invalid initial bankroll") from error
         self._validate_base_hands(base_hands)
         self.base_hands = base_hands
         self.rules = replace(rules, insurance_allowed=False, even_money_allowed=False)
@@ -81,6 +92,7 @@ class GameEngine:
         self.version = 0
         self.phase = Phase.READY
         self.bankroll = Decimal("0.00")
+        self.opening_bankroll = opening
         self.transactions: list[Transaction] = []
         self.hands: list[_Hand] = []
         self.dealer: list[CardValue] = []
@@ -90,7 +102,7 @@ class GameEngine:
         self.rounds_played = 0
         self.replenishments = 0
         self.round_void = False
-        self._post(economy.starting_bankroll, "initial_bankroll")
+        self._post(opening, "initial_bankroll")
         self.dealer_events: list[DealerEvent] = []
         self._dealer_revealed = False
         self.round_start_cards_remaining: int | None = None
@@ -158,14 +170,25 @@ class GameEngine:
             self.base_hands = base_hands
             self.version += 1
 
+    def refill_bankroll(self) -> None:
+        """Explicitly add the configured replenishment when the base bet is unaffordable."""
+        if self.phase not in (Phase.READY, Phase.COMPLETE):
+            raise ValueError("Bankroll can only be refilled between rounds")
+        if self.bankroll >= self.economy.base_bet:
+            raise ValueError("Refill is available only below the base bet")
+        self.version += 1
+        self._post(self.economy.replenishment, "replenishment")
+        self.replenishments += 1
+
     def start_round(self) -> None:
         if self.phase not in (Phase.READY, Phase.COMPLETE):
             raise ValueError("Finish the active round first")
         total_bet = self.economy.base_bet * self.base_hands
-        if self.economy.base_bet <= self.bankroll < total_bet:
+        if self.bankroll < total_bet:
             raise ValueError(
                 f"Need ${total_bet:.2f} for {self.base_hands} base hands; "
-                f"bankroll is ${self.bankroll:.2f}. Reduce the base hand count."
+                f"bankroll is ${self.bankroll:.2f}. "
+                "Refill when below the base bet, or reduce the base hand count."
             )
         if self.shoe.shuffle_pending:
             self.shoe.shuffle()
@@ -181,9 +204,6 @@ class GameEngine:
         self.dealer = []
         self.dealer_card_indices = []
         self.active_hand = 0
-        while self.bankroll < total_bet:
-            self._post(self.economy.replenishment, "replenishment")
-            self.replenishments += 1
         self.hands = [
             _Hand([], self.economy.base_bet, base_hand_index=index)
             for index in range(self.base_hands)
@@ -247,7 +267,15 @@ class GameEngine:
         total, soft = hand_state(cards)
         labels = self._card_labels(self.dealer_card_indices[: len(cards)])
         self.dealer_events.append(
-            DealerEvent(kind, cards, total, bool(soft), self.shoe.remaining, labels)
+            DealerEvent(
+                kind,
+                cards,
+                total,
+                bool(soft),
+                self.shoe.remaining,
+                labels,
+                self.shoe.playable_remaining,
+            )
         )
 
     def _record_negative_peek(self) -> None:
@@ -468,6 +496,7 @@ class GameEngine:
                 hand.finished,
                 hand.base_hand_index,
                 self._card_labels(hand.card_indices),
+                hand.surrender,
             )
             for hand in self.hands
         )
@@ -497,4 +526,5 @@ class GameEngine:
             self.round_start_cards_remaining,
             self.base_hands,
             self._card_labels(self.dealer_card_indices[: len(visible)]),
+            self.shoe.playable_remaining,
         )

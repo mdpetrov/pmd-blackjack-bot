@@ -193,10 +193,10 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         initial = await self.start()
         snapshot = (await self.store.get(42)).practice
-        self.assertRegex(initial.text, r"🎩 Dealer\n\[(?:A|10|J|Q|K|[2-9])[♠♥♦♣]\]")
+        self.assertRegex(initial.text, r"🎩 Dealer\n\[(?:A|10|J|Q|K|[2-9])(?:♠|♥️|♦️|♣)\]")
         self.assertRegex(
             initial.text,
-            r"🃏 Your hand\n🔹 \[(?:A|10|J|Q|K|[2-9])[♠♥♦♣]\] \[(?:A|10|J|Q|K|[2-9])[♠♥♦♣]\]",
+            r"🃏 Your hand\n🔹 \[(?:A|10|J|Q|K|[2-9])(?:♠|♥️|♦️|♣)\] \[(?:A|10|J|Q|K|[2-9])(?:♠|♥️|♦️|♣)\]",
         )
         dealer_line = card_lines(initial)[0]
         self.assertNotIn("(", dealer_line)
@@ -483,8 +483,8 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
             lambda old: replace(old, practice=saved, state=NavigationState("practice")),
         )
         screen = self.service.render(document)
-        self.assertRegex(screen.text, r"🃏 Your hand\n🔹 \[A[♠♥♦♣]\] \[6[♠♥♦♣]\] · Total: 7/17")
-        self.assertRegex(screen.text, r"🎩 Dealer\n\[6[♠♥♦♣]\]\n")
+        self.assertRegex(screen.text, r"🃏 Your hand\n🔹 \[A(?:♠|♥️|♦️|♣)\] \[6(?:♠|♥️|♦️|♣)\] · Total: 7/17")
+        self.assertRegex(screen.text, r"🎩 Dealer\n\[6(?:♠|♥️|♦️|♣)\]\n")
         self.assertNotIn("blackjack remains possible", screen.text)
         self.assertEqual(
             [
@@ -501,6 +501,7 @@ class DurablePracticeTests(unittest.IsolatedAsyncioTestCase):
         source.pop("practice")
         source.pop("game")
         source.pop("game_messages")
+        source.pop("bankroll")
         source["settings"]["rules"]["number_of_decks"] = 8
         self.store.directory.mkdir()
         path = self.store.directory / "42.json"

@@ -1,5 +1,6 @@
 """One public round table and a separate numeric-only result summary."""
 
+from dataclasses import replace
 from decimal import Decimal
 
 from blackjack_trainer.cards import CardValue, hand_state
@@ -18,10 +19,22 @@ HANDS_PER_PAGE = 12
 def _economy_line(economy: GameEconomy, texts: TextCatalog) -> str:
     return texts.text(
         "game_economy",
-        starting=f"{economy.starting_bankroll:.2f}",
         bet=f"{economy.base_bet:.2f}",
-        replenishment=f"{economy.replenishment:.2f}",
     )
+
+
+def _header(
+    number: int,
+    bankroll: Decimal,
+    shoe: int | str,
+    texts: TextCatalog,
+    status: str = "player",
+) -> list[str]:
+    return [
+        texts.text("game_header", number=number, bankroll=f"{bankroll:.2f}")
+        + texts.text("game_shoe", count=shoe),
+        texts.text(f"game_status_{status}"),
+    ]
 
 
 def _cards(cards: tuple[CardValue, ...], labels: tuple[str, ...]) -> str:
@@ -59,6 +72,7 @@ def _indices(view: GameView, page: int) -> range:
 
 
 def _hand_marker(view: GameView, index: int, *, settled: bool) -> str:
+    hand = view.hands[index]
     if settled:
         result = view.results[index]
         if "surrender" in result.outcome:
@@ -66,7 +80,8 @@ def _hand_marker(view: GameView, index: int, *, settled: bool) -> str:
         if result.outcome == "void_shoe_exhausted":
             return "↩️ "
         return _profit_marker(result.profit) + " "
-    hand = view.hands[index]
+    if hand.surrender is not None:
+        return "🏳️ "
     if hand.total > 21:
         return "💥 "
     if index == view.active_hand:
@@ -76,7 +91,14 @@ def _hand_marker(view: GameView, index: int, *, settled: bool) -> str:
     return "⏹️ " if hand.finished else "⏳ "
 
 
-def _player_lines(view: GameView, texts: TextCatalog, page: int, *, settled: bool) -> list[str]:
+def _player_lines(
+    view: GameView,
+    texts: TextCatalog,
+    page: int,
+    *,
+    settled: bool,
+    omit_hand: int | None = None,
+) -> list[str]:
     return [
         texts.text("game_hands_title"),
         *[
@@ -89,6 +111,7 @@ def _player_lines(view: GameView, texts: TextCatalog, page: int, *, settled: boo
                 wager=f"{view.hands[index].wager:.2f}",
             )
             for index in _indices(view, page)
+            if index != omit_hand
         ],
     ]
 
@@ -101,14 +124,21 @@ def _table(
     cards: tuple[CardValue, ...] | None = None,
     labels: tuple[str, ...] | None = None,
     hidden: bool | None = None,
-    opening: bool = False,
     note: str | None = None,
+    bankroll: Decimal | None = None,
+    shoe: int | None = None,
+    status: str | None = None,
+    omit_hand: int | None = None,
 ) -> str:
-    header = texts.text("game_round_title", number=view.rounds_played)
-    if opening:
-        header += texts.text("game_shoe", count=view.round_start_cards_remaining)
+    status = status or ("result" if view.phase is Phase.COMPLETE and cards is None else "player")
     lines = [
-        header,
+        *_header(
+            view.rounds_played,
+            view.bankroll if bankroll is None else bankroll,
+            view.playable_cards_remaining if shoe is None else shoe,
+            texts,
+            status,
+        ),
         "",
         _dealer_line(
             view.dealer_cards if cards is None else cards,
@@ -117,7 +147,13 @@ def _table(
             texts.text("game_dealer"),
         ),
         "",
-        *_player_lines(view, texts, page, settled=view.phase is Phase.COMPLETE and cards is None),
+        *_player_lines(
+            view,
+            texts,
+            page,
+            settled=view.phase is Phase.COMPLETE and cards is None,
+            omit_hand=omit_hand,
+        ),
     ]
     if note:
         lines.extend(("", note))
@@ -136,6 +172,8 @@ def _results(view: GameView, texts: TextCatalog, page: int) -> list[str]:
         total, _ = hand_state(view.dealer_cards)
         dealer = texts.text("game_dealer_total", total=total)
     lines = [
+        *_header(view.rounds_played, view.bankroll, view.playable_cards_remaining, texts, "result"),
+        "",
         texts.text("game_results_title"),
         dealer,
         "",
@@ -160,7 +198,6 @@ def _results(view: GameView, texts: TextCatalog, page: int) -> list[str]:
                 marker="📈" if view.round_profit > 0 else "📉" if view.round_profit < 0 else "➖",
                 profit=f"{view.round_profit:+.2f}",
             ),
-            texts.text("game_bankroll", bankroll=f"{view.bankroll:.2f}"),
         )
     )
     if view.shuffle_pending:
@@ -168,13 +205,67 @@ def _results(view: GameView, texts: TextCatalog, page: int) -> list[str]:
     return lines
 
 
+def _split_frames(
+    previous: GameView,
+    current: GameView,
+    texts: TextCatalog,
+    bankroll: Decimal,
+) -> tuple[ScreenFrame, ...]:
+    """Present the saved split in two steps without another engine action."""
+    index = previous.active_hand
+    if index is None or len(current.hands) != len(previous.hands) + 1:
+        return ()
+    second = index + 1
+    if len(current.hands[index].cards) < 2 or len(current.hands[second].cards) < 2:
+        return ()
+    public = replace(
+        current,
+        dealer_cards=previous.dealer_cards,
+        dealer_labels=previous.dealer_labels,
+        dealer_total=previous.dealer_total,
+        dealer_hole_hidden=previous.dealer_hole_hidden,
+        bankroll=bankroll,
+        phase=Phase.PLAYER,
+        results=(),
+    )
+    first = replace(
+        public,
+        active_hand=None if public.active_hand == second else public.active_hand,
+        playable_cards_remaining=max(0, previous.playable_cards_remaining - 1),
+    )
+    second_view = replace(
+        public,
+        playable_cards_remaining=max(0, previous.playable_cards_remaining - 2),
+    )
+    return (
+        ScreenFrame(_table(first, texts, index // HANDS_PER_PAGE, omit_hand=second), 0.0),
+        ScreenFrame(_table(second_view, texts, second // HANDS_PER_PAGE)),
+    )
+
+
 def _playback(
-    previous: GameView, current: GameView, texts: TextCatalog, page: int
+    previous: GameView,
+    current: GameView,
+    texts: TextCatalog,
+    page: int,
+    action: str | None = None,
 ) -> tuple[ScreenFrame, ...]:
     new_round = previous.round_id != current.round_id
     offset = 0 if new_round else len(previous.dealer_events)
     events = current.dealer_events[offset:]
-    frames = []
+    bankroll = current.bankroll - sum((result.returned for result in current.results), Decimal(0))
+    frames = list(_split_frames(previous, current, texts, bankroll)) if action == "split" else []
+    initial_dealer_count = 1 if current.rules.dealer_procedure is DealerProcedure.NO_HOLE_CARD else 2
+    initial_shoe = (
+        max(
+            0,
+            current.round_start_cards_remaining
+            - sum(len(hand.cards) for hand in current.hands)
+            - initial_dealer_count,
+        )
+        if current.round_start_cards_remaining is not None
+        else previous.playable_cards_remaining
+    )
     if current.phase is Phase.COMPLETE or (new_round and events):
         frames.append(
             ScreenFrame(
@@ -185,7 +276,9 @@ def _playback(
                     cards=current.dealer_cards[:1],
                     labels=current.dealer_labels[:1],
                     hidden=current.rules.dealer_procedure is not DealerProcedure.NO_HOLE_CARD,
-                    opening=new_round,
+                    bankroll=bankroll,
+                    shoe=initial_shoe,
+                    status="dealer" if current.phase is Phase.COMPLETE else "player",
                 )
             )
         )
@@ -208,9 +301,14 @@ def _playback(
                     labels=event.card_labels,
                     hidden=clear,
                     note=note,
+                    bankroll=bankroll,
+                    shoe=event.playable_cards_remaining,
+                    status="dealer",
                 )
             )
         )
+    if frames:
+        frames[0] = replace(frames[0], delay_seconds=0.0)
     return tuple(frames)
 
 
@@ -224,6 +322,7 @@ def render_game(
     table_page: int | None = None,
     results_page: int | None = None,
     target: str = "both",
+    action: str | None = None,
 ) -> Screen:
     t = texts.text
 
@@ -234,7 +333,17 @@ def render_game(
     view = document.game.view() if document.game else None
     session_id, round_id = (view.session_id, view.round_id) if view else (None, None)
     if view is None or document.state.screen == "game_setup":
-        lines = [t("game_setup"), _economy_line(GameEconomy(), texts)]
+        lines = [
+            *_header(
+                view.rounds_played if view else 0,
+                document.bankroll,
+                view.playable_cards_remaining if view else "—",
+                texts,
+            ),
+            "",
+            t("game_setup"),
+            _economy_line(GameEconomy(), texts),
+        ]
         if view:
             lines.append(t("game_new_warning"))
         lines.extend(
@@ -246,6 +355,9 @@ def render_game(
             )
         )
         rows = [((button(t("game_resume"), "game_resume")),)] if view else []
+        if view is None and document.bankroll < GameEconomy().base_bet:
+            rows.append((button(t("game_refill"), "game_refill"),))
+            lines.extend(("", t("game_refill_needed")))
         rows.extend(((button(t("game_start"), "game_start"),), (settings, menu)))
         text = "\n".join(lines)
         return Screen(
@@ -273,8 +385,17 @@ def render_game(
 
     choice_rows = [
         tuple(button(t("game_hands", count=n), "game_hands", str(n)) for n in (1, 2, 3)),
-        (button(t("game_deal" if view.phase is Phase.READY else "game_next"), "game_round"),),
     ]
+    funding_note = None
+    if view.bankroll < view.economy.base_bet:
+        choice_rows.append((button(t("game_refill"), "game_refill"),))
+        funding_note = t("game_refill_needed")
+    elif view.bankroll < view.economy.base_bet * view.base_hands:
+        funding_note = t("game_funds_error")
+    else:
+        choice_rows.append(
+            (button(t("game_deal" if view.phase is Phase.READY else "game_next"), "game_round"),)
+        )
     navigation = [(button(t("game_new"), "game_setup"),), (settings, menu)]
     hands_info = t(
         "game_hands_info",
@@ -285,12 +406,15 @@ def render_game(
     if view.phase is Phase.READY:
         text = "\n".join(
             (
+                *_header(view.rounds_played, view.bankroll, view.playable_cards_remaining, texts),
+                "",
                 t("game_ready"),
                 _economy_line(view.economy, texts),
                 t("game_decks", decks=view.rules.number_of_decks),
                 *_rule_summary(view.rules, texts),
                 "",
                 hands_info,
+                *([funding_note] if funding_note else []),
             )
         )
         rows = tuple(choice_rows + navigation)
@@ -308,8 +432,8 @@ def render_game(
         and view.phase is not Phase.COMPLETE
         else None
     )
-    frames = _playback(previous, view, texts, tp) if previous is not None else ()
-    table_text = _table(view, texts, tp, opening=round_start and not frames, note=note)
+    frames = _playback(previous, view, texts, tp, action) if previous is not None else ()
+    table_text = _table(view, texts, tp, note=note)
     table_rows = []
     if view.phase is not Phase.COMPLETE:
         active_page = (view.active_hand or 0) // HANDS_PER_PAGE
@@ -323,7 +447,9 @@ def render_game(
         table_rows.append(controls)
     result_text, result_rows = None, []
     if view.phase is Phase.COMPLETE:
-        result_text = "\n".join((*_results(view, texts, rp), "", hands_info))
+        result_text = "\n".join(
+            (*_results(view, texts, rp), "", hands_info, *([funding_note] if funding_note else []))
+        )
         result_rows.extend(choice_rows + navigation)
         if controls := pager(rp, "game_results_page"):
             result_rows.append(controls)

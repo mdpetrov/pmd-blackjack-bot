@@ -119,8 +119,8 @@ async def _edit_or_send(
     force_new: bool = False,
 ) -> None:
     if screen.playback:
-        await _retire_keyboard(bot, user_id, message)
         await _send_screen(bot, user_id, screen)
+        await _retire_keyboard(bot, user_id, message)
         return
     if force_new or message.text is None or len(message_chunks(message_text(screen))) > 1:
         await _send_screen(bot, user_id, screen)

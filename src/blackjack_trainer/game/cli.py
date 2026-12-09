@@ -157,7 +157,7 @@ def run_game(
     economy = view.economy
     write(
         f"Blackjack game - finite shoe\nBase bet: ${economy.base_bet:.2f}. "
-        f"Starting bankroll: ${economy.starting_bankroll:.2f}. Insurance/even money disabled."
+        f"Available bankroll: ${view.bankroll:.2f}. Insurance/even money disabled."
     )
     write(
         f"Decks: {view.rules.number_of_decks}; {view.rules.dealer_procedure.value}; "
@@ -176,13 +176,24 @@ def run_game(
                 command = (
                     read(
                         f"Enter to deal ({view.base_hands} base hands, ${total_bet:.2f}); "
-                        f"hands 1-{MAX_BASE_HANDS} to change; q to quit: "
+                        f"hands 1-{MAX_BASE_HANDS} to change; refill when below the base bet; q to quit: "
                     )
                     .strip()
                     .lower()
                 )
                 if command in ("q", "quit"):
                     break
+                if command == "refill":
+                    try:
+                        view = service.refill_bankroll(
+                            view.session_id,
+                            expected_version=view.version,
+                        )
+                    except ValueError as error:
+                        write(str(error))
+                    else:
+                        write(f"Added ${economy.replenishment:.2f}. {_format_money(view)}")
+                    continue
                 if command.split()[:1] == ["hands"]:
                     parts = command.split()
                     try:
@@ -203,12 +214,12 @@ def run_game(
                         )
                     continue
                 if command not in ("", "deal", "d"):
-                    write(f"Press Enter to deal, hands 1-{MAX_BASE_HANDS} to change, or q to quit.")
+                    write(
+                        f"Press Enter to deal, hands 1-{MAX_BASE_HANDS} to change, "
+                        "refill when below the base bet, or q to quit."
+                    )
                     continue
-                previous_shuffles, previous_refills = (
-                    view.shuffle_count,
-                    view.replenishments,
-                )
+                previous_shuffles = view.shuffle_count
                 previous = view
                 try:
                     view = service.start_round(view.session_id, expected_version=view.version)
@@ -217,8 +228,6 @@ def run_game(
                     continue
                 if view.shuffle_count > previous_shuffles:
                     write("Shoe reshuffled.")
-                if view.replenishments > previous_refills:
-                    write(f"Bankroll below the base bet: added ${economy.replenishment:.2f}.")
                 _show_transition(previous, view, write=write, pause=pause)
                 continue
             command = read("Action number/name (q quits): ").strip().lower()

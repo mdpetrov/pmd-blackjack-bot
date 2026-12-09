@@ -4,7 +4,7 @@ from hashlib import sha256
 
 from blackjack_trainer.cards import RANKS, CardValue
 
-_SUITS = ("♠", "♥", "♦", "♣")
+_SUITS = ("♠", "♥️", "♦️", "♣")
 _TEN_RANKS = ("10", "J", "Q", "K")
 
 

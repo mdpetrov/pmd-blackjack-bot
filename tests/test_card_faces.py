@@ -23,12 +23,19 @@ from blackjack_trainer.storage.models import (
     user_to_json,
 )
 
+DISPLAY_SUITS = ("♠", "♥️", "♦️", "♣")
+
+
+def face_rank(label):
+    return next(label[: -len(suit)] for suit in DISPLAY_SUITS if label.endswith(suit))
+
 
 def legacy_game(snapshot):
     value = game_to_json(snapshot)
     value["schema_version"] = 1
     value.pop("dealer_card_indices")
     value.pop("card_identity_seed")
+    value.pop("opening_bankroll")
     for hand in value["hands"]:
         hand.pop("card_indices")
     return value
@@ -39,7 +46,7 @@ class CardFaceTests(unittest.TestCase):
         expected = {
             rank + suit
             for rank in ("2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A")
-            for suit in "♠♥♦♣"
+            for suit in DISPLAY_SUITS
         }
         for decks in (1, 6, 8):
             with self.subTest(decks=decks):
@@ -64,12 +71,12 @@ class CardFaceTests(unittest.TestCase):
     def test_practice_faces_are_stable_all_ten_ranks_appear_and_no_random_state_is_consumed(self):
         state = random.getstate()
         labels = [practice_card_label(10, f"{index:032x}", 1) for index in range(128)]
-        self.assertEqual({label[:-1] for label in labels}, {"10", "J", "Q", "K"})
+        self.assertEqual({face_rank(label) for label in labels}, {"10", "J", "Q", "K"})
         self.assertEqual(
             labels, [practice_card_label(10, f"{index:032x}", 1) for index in range(128)]
         )
         self.assertEqual(random.getstate(), state)
-        self.assertTrue(all(label[-1] in "♠♥♦♣" for label in labels))
+        self.assertTrue(all(label.endswith(DISPLAY_SUITS) for label in labels))
 
     def test_face_labels_stay_with_each_card_on_split_resplit_hit_and_restore(self):
         engine = ordered_engine((10, 6, 10, 7, 10, 10, 10, 10, 2))
@@ -77,7 +84,7 @@ class CardFaceTests(unittest.TestCase):
         initial = engine.view()
         original_labels = initial.hands[0].card_labels
         self.assertEqual(initial.hands[0].cards, (10, 10))
-        self.assertNotEqual(original_labels[0][:-1], original_labels[1][:-1])
+        self.assertNotEqual(face_rank(original_labels[0]), face_rank(original_labels[1]))
         self.assertIn(
             "split", initial.legal_actions, "Mixed ten-value ranks must still be splittable"
         )
@@ -140,7 +147,7 @@ class CardFaceTests(unittest.TestCase):
             observed[10] & observed[3], "A visible face must not uniquely identify the hidden value"
         )
         for labels in observed.values():
-            self.assertEqual({label[:-1] for label in labels}, {"10", "J", "Q", "K"})
+            self.assertEqual({face_rank(label) for label in labels}, {"10", "J", "Q", "K"})
 
     def test_public_views_and_face_formatting_never_draw_cards_or_advance_shoe_rng(self):
         engine = ordered_engine()
@@ -161,7 +168,7 @@ class CardFaceTests(unittest.TestCase):
         original = GameSnapshot.capture(engine)
         legacy = legacy_game(original)
         migrated = game_from_json(json.loads(json.dumps(legacy)))
-        self.assertEqual(game_to_json(migrated)["schema_version"], 2)
+        self.assertEqual(game_to_json(migrated)["schema_version"], 3)
         self.assertEqual(legacy_game(migrated), legacy)
         self.assertEqual(migrated, game_from_json(legacy))
         restored = migrated.restore()
@@ -203,7 +210,10 @@ class LegacyFaceDocumentTests(unittest.IsolatedAsyncioTestCase):
         engine.start_round()
         engine.act("split")
         document = replace(
-            UserDocument(42), game=GameSnapshot.capture(engine), state=NavigationState("game")
+            UserDocument(42),
+            game=GameSnapshot.capture(engine),
+            bankroll=engine.bankroll,
+            state=NavigationState("game"),
         )
         value = user_to_json(document)
         value["game"] = legacy_game(document.game)
@@ -222,5 +232,5 @@ class LegacyFaceDocumentTests(unittest.IsolatedAsyncioTestCase):
             updated = await store.update(42, lambda old: old)
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(saved["schema_version"], USER_SCHEMA_VERSION)
-            self.assertEqual(saved["game"]["schema_version"], 2)
+            self.assertEqual(saved["game"]["schema_version"], 3)
             self.assertEqual(updated.game.view(), first_labels)

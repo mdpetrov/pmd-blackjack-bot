@@ -351,7 +351,7 @@ class MultiHandSelectionTests(unittest.TestCase):
             base_hands=3,
             economy=GameEconomy(starting_bankroll=Decimal("25.00")),
         )
-        with self.assertRaisesRegex(ValueError, "Reduce the base hand count"):
+        with self.assertRaisesRegex(ValueError, "(?i)reduce the base hand count"):
             deal(service, view)
         self.assertEqual(service.get_view(view.session_id), view)
         self.assertEqual(len(service.get_transactions(view.session_id)), 1)
@@ -360,12 +360,17 @@ class MultiHandSelectionTests(unittest.TestCase):
         self.assertEqual(view.bankroll, Decimal("5.00"))
         self.assertEqual(view.replenishments, 0)
 
-    def test_below_one_bet_replenishes_before_funding_all_selected_hands(self) -> None:
+    def test_below_one_bet_requires_manual_refill_before_funding_selected_hands(self) -> None:
         service, view = session(
             (2, 3, 4, 10, 5, 6, 7, 8),
             base_hands=3,
             economy=GameEconomy(starting_bankroll=Decimal("5.00")),
         )
+        with self.assertRaises(ValueError):
+            deal(service, view)
+        self.assertEqual(service.get_view(view.session_id), view)
+        view = service.refill_bankroll(view.session_id, expected_version=view.version)
+        self.assertEqual(view.bankroll, Decimal("205.00"))
         view = deal(service, view)
         self.assertEqual(view.bankroll, Decimal("175.00"))
         self.assertEqual(view.replenishments, 1)
@@ -374,6 +379,8 @@ class MultiHandSelectionTests(unittest.TestCase):
         service = GameService()
         view = service.start_session(rng=Random(27))
         for round_index in range(90):
+            if view.bankroll < view.economy.base_bet:
+                view = service.refill_bankroll(view.session_id, expected_version=view.version)
             selected = round_index % 3 + 1
             if view.bankroll >= view.economy.base_bet:
                 selected = min(selected, int(view.bankroll // view.economy.base_bet))
@@ -432,7 +439,7 @@ class MultiHandCliTests(unittest.TestCase):
         self.assertEqual(final.base_hands, 2)
         self.assertEqual(final.rounds_played, 1)
         self.assertEqual(final.bankroll, Decimal("45.00"))
-        self.assertIn("Reduce the base hand count", "\n".join(output))
+        self.assertIn("reduce the base hand count", "\n".join(output).lower())
         self.assertIn("Select a listed action number or name.", "\n".join(output))
 
     def test_cli_initial_count_flag_is_forwarded_and_bounded(self) -> None:

@@ -330,6 +330,7 @@ class FoundationService:
             previous=previous,
             round_start=action.action == "game_round",
             target="results" if action.action == "game_hands" else "both",
+            action=action.argument if action.action == "game_action" else None,
         )
 
     async def _practice_callback(self, user_id: int, action: BotCallback) -> Screen:
@@ -391,6 +392,8 @@ class FoundationService:
                 action = BotCallback(document.revision, "game_action", command)
             elif command in ("deal", "next"):
                 action = BotCallback(document.revision, "game_round")
+            elif command == "refill":
+                action = BotCallback(document.revision, "game_refill")
             elif command.split()[:1] == ["hands"]:
                 parts = command.split()
                 if len(parts) == 2:

@@ -163,7 +163,9 @@ class GameUiCase(unittest.IsolatedAsyncioTestCase):
         setup = await self.anchor("setup", user_id)
         with patch(
             "blackjack_trainer.telegram.game_service.new_game",
-            side_effect=lambda selected: ordered_engine(cards, rules=selected, cut_index=cut_index),
+            side_effect=lambda selected, initial_bankroll=None: ordered_engine(
+                cards, rules=selected, cut_index=cut_index, initial_bankroll=initial_bankroll
+            ),
         ):
             await self.click(setup, "game_start", user_id=user_id)
         ready = await self.anchor("table", user_id)
@@ -193,7 +195,7 @@ class GameMessageFlowTests(GameUiCase):
         saved = (await self.store.get(42)).game.view()
         self.assertIs(saved.phase, Phase.COMPLETE)
         self.assertEqual(saved.dealer_cards, (6,))
-        self.assertRegex(table.text, r"🎩 Dealer\n\[6[♠♥♦♣]\]")
+        self.assertRegex(table.text, r"🎩 Dealer\n\[6(?:♠|♥️|♦️|♣)\]")
         result = await self.anchor("results")
         self.assertIn("Dealer did not play.", result.text)
         self.assertNotIn("Dealer total:", result.text)
@@ -231,7 +233,10 @@ class GameMessageFlowTests(GameUiCase):
         await self.store.update(
             42,
             lambda old: replace(
-                old, game=GameSnapshot.capture(engine), state=NavigationState("game")
+                old,
+                game=GameSnapshot.capture(engine),
+                bankroll=engine.bankroll,
+                state=NavigationState("game"),
             ),
         )
         await self.message("/game")
@@ -299,7 +304,8 @@ class GameMessageFlowTests(GameUiCase):
         self.assertIn("🎩 Dealer", table.text)
         self.assertIn("🃏 Hands", table.text)
         self.assertIn("Wager: $10.00", table.text)
-        self.assertNotIn("Bankroll:", table.text)
+        self.assertIn("Bankroll: $190.00", table.text)
+        self.assertIn("Player turn", table.text)
         await self.click(table, "game_action", "stand")
         final_table, result = await self.anchor(), await self.anchor("results")
         saved = await self.store.get(42)
@@ -311,9 +317,11 @@ class GameMessageFlowTests(GameUiCase):
         self.assertIs(saved.game.view().phase, Phase.COMPLETE)
         self.assertIn("19", final_table.text)
         self.assertIn("18", final_table.text)
-        self.assertRegex(final_table.text, r"\[(?:10|J|Q|K|[2-9A])[♠♥♦♣]\]")
-        for forbidden in ("Bankroll:", "Round net:", "Returned:", "🏁 Results", "Base hands:"):
+        self.assertRegex(final_table.text, r"\[(?:10|J|Q|K|[2-9A])(?:♠|♥️|♦️|♣)\]")
+        for forbidden in ("Available bankroll:", "Round net:", "Returned:", "🏁 Results", "Base hands:"):
             self.assertNotIn(forbidden, final_table.text)
+        self.assertIn("Bankroll: $210.00", final_table.text)
+        self.assertIn("Result", final_table.text.splitlines())
         self.assertNotRegex(result.text, r"[♠♥♦♣]|\[[^\]]+\]")
         self.assertIn("19", result.text)
         self.assertIn("18", result.text)
@@ -454,7 +462,9 @@ class GameMessageFlowTests(GameUiCase):
         self.assertEqual(self.latest(table.message_id).text, table.text)
         with patch(
             "blackjack_trainer.telegram.game_service.new_game",
-            side_effect=lambda rules: ordered_engine(rules=rules),
+            side_effect=lambda rules, initial_bankroll=None: ordered_engine(
+                rules=rules, initial_bankroll=initial_bankroll
+            ),
         ):
             await self.click(setup, "game_start")
         self.assertEqual((await self.anchor()).message_id, setup.message_id)

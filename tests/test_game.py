@@ -337,13 +337,18 @@ class ShoeAndMoneyTests(unittest.TestCase):
                     view.bankroll,
                 )
 
-    def test_funds_limit_actions_and_replenishment_preserves_remainder(self) -> None:
+    def test_funds_limit_actions_and_manual_replenishment_preserves_remainder(self) -> None:
         economy = GameEconomy(starting_bankroll=Decimal("15.00"))
         service, view = start_game((8, 10, 8, 7, 10, 10, 6, 7), economy=economy)
         self.assertNotIn("double", view.legal_actions)
         self.assertNotIn("split", view.legal_actions)
         view = act(service, view, "stand")
         self.assertEqual(view.bankroll, Decimal("5.00"))
+        with self.assertRaises(ValueError):
+            service.start_round(view.session_id, expected_version=view.version)
+        self.assertEqual(service.get_view(view.session_id), view)
+        view = service.refill_bankroll(view.session_id, expected_version=view.version)
+        self.assertEqual(view.bankroll, Decimal("205.00"))
         view = service.start_round(view.session_id, expected_version=view.version)
         self.assertEqual(view.bankroll, Decimal("195.00"))
         self.assertEqual(view.replenishments, 1)
@@ -371,6 +376,8 @@ class ShoeAndMoneyTests(unittest.TestCase):
         service = GameService()
         view = service.start_session(rng=Random(15))
         for _ in range(100):
+            if view.bankroll < view.economy.base_bet:
+                view = service.refill_bankroll(view.session_id, expected_version=view.version)
             view = service.start_round(view.session_id, expected_version=view.version)
             while view.legal_actions:
                 total = view.hands[view.active_hand].total

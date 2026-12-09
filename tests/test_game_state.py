@@ -29,13 +29,19 @@ from blackjack_trainer.storage.models import (
 
 
 def ordered_engine(
-    cards=(10, 6, 9, 10, 5), *, rules=GAME_DEFAULT_RULES, cut_index=None, base_hands=1
+    cards=(10, 6, 9, 10, 5),
+    *,
+    rules=GAME_DEFAULT_RULES,
+    cut_index=None,
+    base_hands=1,
+    initial_bankroll=None,
 ):
     # Production face identities use private entropy; keep fixtures reproducible.
     with patch("blackjack_trainer.game.engine.token_hex", return_value="0" * 32):
         return GameEngine(
             rules,
             base_hands=base_hands,
+            initial_bankroll=initial_bankroll,
             shoe=FiniteShoe(
                 rules.number_of_decks, Random(42), ordered_cards=cards, cut_index=cut_index
             ),
@@ -51,6 +57,7 @@ class GameSnapshotTests(unittest.TestCase):
             [asdict(hand) for hand in original.hands],
         )
         self.assertEqual(restored.dealer, original.dealer)
+        self.assertEqual(restored.opening_bankroll, original.opening_bankroll)
         self.assertEqual(restored.card_identity_seed, original.card_identity_seed)
         self.assertEqual(restored.dealer_card_indices, original.dealer_card_indices)
         self.assertEqual(restored._dealer_revealed, original._dealer_revealed)
@@ -235,6 +242,7 @@ class GameDocumentTests(unittest.IsolatedAsyncioTestCase):
                 lambda old: replace(
                     old,
                     game=GameSnapshot.capture(engine),
+                    bankroll=engine.bankroll,
                     state=NavigationState("game"),
                 ),
             )
@@ -270,6 +278,7 @@ class GameDocumentTests(unittest.IsolatedAsyncioTestCase):
                 raw["schema_version"] = version
                 raw.pop("game")
                 raw.pop("game_messages")
+                raw.pop("bankroll")
                 if version == 1:
                     raw.pop("practice")
                 original = json.dumps(raw)

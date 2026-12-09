@@ -1,9 +1,11 @@
 """Versioned data-only user documents and explicit JSON rule codecs."""
 
 from dataclasses import dataclass, fields, replace
+from decimal import Decimal
 from fractions import Fraction
 from typing import Literal
 
+from blackjack_trainer.game.models import GAME_DEFAULT_ECONOMY
 from blackjack_trainer.game.state import GameSnapshot, game_from_json, game_to_json
 from blackjack_trainer.practice.generator import GenerationMode, GeneratorSnapshot
 from blackjack_trainer.practice.models import (
@@ -35,7 +37,7 @@ type ScreenName = Literal[
     "game_setup",
     "tables",
 ]
-USER_SCHEMA_VERSION = 4
+USER_SCHEMA_VERSION = 5
 BOT_DEFAULT_RULES = replace(DEFAULT_RULES, insurance_allowed=False, even_money_allowed=False)
 _SCREENS = {
     "menu",
@@ -53,6 +55,31 @@ _SCREENS = {
 def validate_user_id(user_id: int) -> None:
     if type(user_id) is not int or user_id < 1:
         raise ValueError("User ID must be a positive integer")
+
+
+def _validate_bankroll(value: Decimal) -> None:
+    if not isinstance(value, Decimal):
+        raise TypeError("Profile bankroll must be a Decimal")
+    try:
+        if (
+            not value.is_finite()
+            or value < 0
+            or value != value.quantize(GAME_DEFAULT_ECONOMY.currency_unit)
+        ):
+            raise ValueError("Profile bankroll must be finite, non-negative whole cents")
+    except ArithmeticError as error:
+        raise ValueError("Invalid profile bankroll") from error
+
+
+def _bankroll_from_json(data: object) -> Decimal:
+    if not isinstance(data, str) or len(data) > 40:
+        raise ValueError("Profile bankroll must be a decimal string")
+    try:
+        value = Decimal(data)
+    except ArithmeticError as error:
+        raise ValueError("Invalid profile bankroll") from error
+    _validate_bankroll(value)
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +160,7 @@ class UserDocument:
     practice: PracticeSnapshot | None = None
     game: GameSnapshot | None = None
     game_messages: GameMessageState = GameMessageState()
+    bankroll: Decimal = GAME_DEFAULT_ECONOMY.starting_bankroll
 
     def __post_init__(self) -> None:
         validate_user_id(self.user_id)
@@ -148,6 +176,9 @@ class UserDocument:
             raise TypeError("Invalid game snapshot")
         if not isinstance(self.game_messages, GameMessageState):
             raise TypeError("Invalid game message state")
+        _validate_bankroll(self.bankroll)
+        if self.game is not None and self.game.restore().bankroll != self.bankroll:
+            raise ValueError("Profile bankroll does not match the saved game")
 
 
 def rules_to_json(rules: RuleSet) -> dict[str, JSONValue]:
@@ -211,6 +242,7 @@ def user_to_json(document: UserDocument) -> dict[str, JSONValue]:
         "practice": practice_to_json(document.practice),
         "game": game_to_json(document.game),
         "game_messages": game_messages_to_json(document.game_messages),
+        "bankroll": str(document.bankroll),
     }
 
 
@@ -218,7 +250,7 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
     if not isinstance(data, dict):
         raise ValueError("Invalid user document fields")
     version = data.get("schema_version")
-    if type(version) is not int or version not in (1, 2, 3, USER_SCHEMA_VERSION):
+    if type(version) is not int or version not in (1, 2, 3, 4, USER_SCHEMA_VERSION):
         raise ValueError("Unsupported user document schema")
     expected_fields = {"schema_version", "user_id", "revision", "settings", "state"}
     if version >= 2:
@@ -227,6 +259,8 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
         expected_fields.add("game")
     if version >= 4:
         expected_fields.add("game_messages")
+    if version >= 5:
+        expected_fields.add("bankroll")
     if set(data) != expected_fields:
         raise ValueError("Invalid user document fields")
     if data["user_id"] != expected_user_id:
@@ -236,14 +270,24 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
         raise ValueError("Invalid settings fields")
     if not isinstance(state, dict) or set(state) != {"screen", "page", "editing"}:
         raise ValueError("Invalid navigation fields")
+    game = game_from_json(data.get("game"))
+    if version >= 5:
+        bankroll = _bankroll_from_json(data["bankroll"])
+    else:
+        bankroll = (
+            game.restore().bankroll
+            if game is not None
+            else GAME_DEFAULT_ECONOMY.starting_bankroll
+        )
     return UserDocument(
         data["user_id"],
         data["revision"],
         UserSettings(rules_from_json(settings["rules"]), settings["language"]),
         NavigationState(**state),
         practice_from_json(data.get("practice")),
-        game_from_json(data.get("game")),
+        game,
         game_messages_from_json(data["game_messages"]) if version >= 4 else GameMessageState(),
+        bankroll,
     )
 
 

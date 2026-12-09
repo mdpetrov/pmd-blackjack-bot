@@ -20,14 +20,14 @@ class TelegramGamePlaybackTests(GameUiCase):
     async def test_round_header_shoe_count_excludes_cut_reserve_and_hidden_hole_is_never_sent(self):
         table = await self.start((10, 6, 9, 10, 5, 2, 3), cut_index=5)
         self.assertIn("Round 1", table.text)
-        self.assertIn("Shoe: 5", table.text)
-        self.assertNotIn("Shoe: 7", table.text)
+        self.assertIn("Shoe: 1", table.text)
+        self.assertNotIn("Shoe: 3", table.text)
         lines = table.text.splitlines()
         dealer = lines[lines.index("🎩 Dealer") + 1]
-        self.assertRegex(dealer, r"\[6[♠♥♦♣]\] \[\?\]")
+        self.assertRegex(dealer, r"\[6(?:♠|♥️|♦️|♣)\] \[\?\]")
         self.assertNotIn("(", dealer)
         self.assertNotRegex(dealer, r"\[(?:10|J|Q|K)")
-        for forbidden in ("random_state", "card_identity_seed", "cut_index", "Bankroll:"):
+        for forbidden in ("random_state", "card_identity_seed", "cut_index"):
             self.assertNotIn(forbidden, table.text)
         self.assertEqual((await self.store.get(42)).game.restore().dealer, [6, 10])
 
@@ -45,7 +45,10 @@ class TelegramGamePlaybackTests(GameUiCase):
             self.assertIn("Hand 1", update.text)
             self.assertIn("Total: 19", update.text)
             self.assertIn("Wager: $10.00", update.text)
-            self.assertNotIn("Bankroll:", update.text)
+            self.assertIn("Bankroll:", update.text)
+            self.assertIn("Shoe:", update.text)
+            if "Result" not in update.text.splitlines():
+                self.assertIn("Bankroll: $190.00", update.text)
             self.assertNotIn("🏁 Results", update.text)
             self.assertFalse(controls(update))
         texts = [call.text for call in updates]
@@ -57,8 +60,8 @@ class TelegramGamePlaybackTests(GameUiCase):
         self.assertEqual(len(sends), 1)
         self.assertTrue(controls(sends[0]))
         self.assertNotRegex(sends[0].text, r"[♠♥♦♣]|\[[^\]]+\]")
-        self.assertIn("Available bankroll:", sends[0].text)
-        self.assertGreaterEqual(self.sleep.await_count, 4)
+        self.assertIn("Bankroll:", sends[0].text)
+        self.assertGreaterEqual(self.sleep.await_count, 3)
         self.assertTrue(all(call.args in ((1.0,), (1,)) for call in self.sleep.await_args_list))
 
     async def test_negative_peek_and_automatic_blackjack_reuse_table_without_future_card_disclosure(
@@ -112,12 +115,15 @@ class TelegramGamePlaybackTests(GameUiCase):
         self.assertEqual((await self.anchor()).message_id, table.message_id)
         self.assertIn("$210.00", (await self.anchor("results")).text)
 
-    async def test_future_bankroll_and_payout_appear_only_in_numeric_results(self):
+    async def test_future_bankroll_is_hidden_until_final_board_and_numeric_results(self):
         table = await self.start()
         calls = await self.click(table, "game_action", "stand")
         for call in calls:
             if isinstance(call, EditMessageText):
-                self.assertNotIn("$210.00", call.text)
+                if "Result" in call.text.splitlines():
+                    self.assertIn("$210.00", call.text)
+                else:
+                    self.assertNotIn("$210.00", call.text)
                 self.assertNotIn("Returned:", call.text)
                 self.assertNotIn("Round net:", call.text)
         results = [call for call in calls if isinstance(call, SendMessage)]
