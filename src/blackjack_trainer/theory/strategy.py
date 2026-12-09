@@ -20,8 +20,14 @@ from blackjack_trainer.theory.engine import (
 )
 
 __all__ = [
-    "Action", "StrategyResult", "HitStandValues",
-    "optimal_action", "stand_expected_value", "hit_expected_value",
-    "double_expected_value", "split_expected_value", "surrender_expected_value",
+    "Action",
+    "HitStandValues",
+    "StrategyResult",
     "compare_hit_and_stand",
+    "double_expected_value",
+    "hit_expected_value",
+    "optimal_action",
+    "split_expected_value",
+    "stand_expected_value",
+    "surrender_expected_value",
 ]

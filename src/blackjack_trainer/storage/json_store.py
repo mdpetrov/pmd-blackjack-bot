@@ -10,7 +10,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TypeVar
 
-from blackjack_trainer.storage.models import UserDocument, user_from_json, user_to_json, validate_user_id
+from blackjack_trainer.storage.models import (
+    UserDocument,
+    user_from_json,
+    user_to_json,
+    validate_user_id,
+)
 
 T = TypeVar("T")
 
@@ -44,7 +49,7 @@ class KeyedLocks:
                 self._entries[key] = (lock, users - 1)
 
 
-async def finish_io(function: Callable[..., T], *args: object) -> T:
+async def finish_io[T](function: Callable[..., T], *args: object) -> T:
     """Cancellation waits for a started file operation before releasing its lock."""
     task = asyncio.create_task(asyncio.to_thread(function, *args))
     try:
@@ -65,8 +70,14 @@ def atomic_write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary: str | None = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                         prefix=f".{path.name}.", suffix=".tmp", delete=False) as handle:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
             temporary = handle.name
             handle.write(text)
             handle.flush()
@@ -97,19 +108,27 @@ class JsonUserStore:
     def _read(self, user_id: int) -> UserDocument:
         path = self.directory / f"{user_id}.json"
         try:
-            return user_from_json(json.loads(path.read_text(encoding="utf-8")), expected_user_id=user_id)
+            return user_from_json(
+                json.loads(path.read_text(encoding="utf-8")), expected_user_id=user_id
+            )
         except FileNotFoundError:
             return UserDocument(user_id)
         except (OSError, ValueError, TypeError, KeyError, ZeroDivisionError) as error:
-            raise StorageError(f"Cannot load user document {user_id}; existing data was not reset") from error
+            raise StorageError(
+                f"Cannot load user document {user_id}; existing data was not reset"
+            ) from error
 
     async def get(self, user_id: int) -> UserDocument:
         validate_user_id(user_id)
         async with self._locks.hold(user_id):
             return await finish_io(self._read, user_id)
 
-    def _update(self, user_id: int, transform: Callable[[UserDocument], UserDocument],
-                expected_revision: int | None) -> UserDocument:
+    def _update(
+        self,
+        user_id: int,
+        transform: Callable[[UserDocument], UserDocument],
+        expected_revision: int | None,
+    ) -> UserDocument:
         current = self._read(user_id)
         if expected_revision is not None and current.revision != expected_revision:
             raise StaleUserRevision("The saved screen has changed")
@@ -123,10 +142,17 @@ class JsonUserStore:
             raise StorageError(f"Cannot save user document {user_id}") from error
         return updated
 
-    async def update(self, user_id: int, transform: Callable[[UserDocument], UserDocument], *,
-                     expected_revision: int | None = None) -> UserDocument:
+    async def update(
+        self,
+        user_id: int,
+        transform: Callable[[UserDocument], UserDocument],
+        *,
+        expected_revision: int | None = None,
+    ) -> UserDocument:
         validate_user_id(user_id)
-        if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 0):
+        if expected_revision is not None and (
+            type(expected_revision) is not int or expected_revision < 0
+        ):
             raise ValueError("Invalid expected revision")
         async with self._locks.hold(user_id):
             return await finish_io(self._update, user_id, transform, expected_revision)

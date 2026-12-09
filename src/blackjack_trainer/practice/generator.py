@@ -1,12 +1,12 @@
 """Reproducible exercise generation without a finite shoe."""
 
-from enum import StrEnum
 from dataclasses import dataclass
+from enum import StrEnum
 from math import isfinite
 from random import Random
 from typing import Final, Protocol
 
-from blackjack_trainer.cards import CardValue, RANKS
+from blackjack_trainer.cards import RANKS, CardValue
 from blackjack_trainer.practice.models import HandCategory, Situation
 from blackjack_trainer.theory.probabilities import DRAW_PROBABILITIES
 
@@ -33,14 +33,25 @@ class GeneratorSnapshot:
         if not isinstance(self.mode, GenerationMode):
             raise TypeError("Invalid generator mode")
         state = self.random_state
-        if (not isinstance(state, tuple) or len(state) != 3 or type(state[0]) is not int
-                or not isinstance(state[1], tuple) or any(type(value) is not int for value in state[1])
-                or (state[2] is not None and (type(state[2]) not in (int, float) or not isfinite(state[2])))):
+        if (
+            not isinstance(state, tuple)
+            or len(state) != 3
+            or type(state[0]) is not int
+            or not isinstance(state[1], tuple)
+            or any(type(value) is not int for value in state[1])
+            or (
+                state[2] is not None
+                and (type(state[2]) not in (int, float) or not isfinite(state[2]))
+            )
+        ):
             raise ValueError("Invalid saved random state")
         Random().setstate(state)
-        if (not isinstance(self.categories, tuple) or len(set(self.categories)) != len(self.categories)
-                or any(not isinstance(category, HandCategory) for category in self.categories)
-                or (self.mode is GenerationMode.RANDOM and self.categories)):
+        if (
+            not isinstance(self.categories, tuple)
+            or len(set(self.categories)) != len(self.categories)
+            or any(not isinstance(category, HandCategory) for category in self.categories)
+            or (self.mode is GenerationMode.RANDOM and self.categories)
+        ):
             raise ValueError("Invalid saved category cycle")
 
 
@@ -53,8 +64,7 @@ class SituationGenerator(Protocol):
 
 
 _HARD_HANDS: Final[tuple[tuple[CardValue, CardValue], ...]] = tuple(
-    (first, second) for first in RANKS for second in RANKS
-    if first < second and second != 11
+    (first, second) for first in RANKS for second in RANKS if first < second and second != 11
 )
 _SOFT_HANDS: Final[tuple[tuple[CardValue, CardValue], ...]] = tuple(
     (11, card) for card in RANKS if card not in (10, 11)
@@ -72,7 +82,9 @@ class HandGenerator:
     """
 
     def __init__(
-        self, mode: GenerationMode = GenerationMode.BALANCED, rng: Random | None = None,
+        self,
+        mode: GenerationMode = GenerationMode.BALANCED,
+        rng: Random | None = None,
     ) -> None:
         if not isinstance(mode, GenerationMode):
             raise TypeError("mode must be a GenerationMode")

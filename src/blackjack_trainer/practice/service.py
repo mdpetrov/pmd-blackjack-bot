@@ -11,9 +11,9 @@ from blackjack_trainer.practice.models import Exercise, Feedback, SessionStats
 from blackjack_trainer.rules import DEFAULT_RULES, RuleSet
 from blackjack_trainer.theory.strategy import Action, StrategyResult, optimal_action
 
-
 type Evaluator = Callable[
-    [tuple[CardValue, CardValue], tuple[CardValue], RuleSet], StrategyResult,
+    [tuple[CardValue, CardValue], tuple[CardValue], RuleSet],
+    StrategyResult,
 ]
 
 
@@ -26,7 +26,11 @@ class AlreadyAnsweredError(ValueError):
 
 
 def grade_answer(
-    exercise: Exercise, solution: StrategyResult, action: Action, *, ev_tolerance: float = 1e-9,
+    exercise: Exercise,
+    solution: StrategyResult,
+    action: Action,
+    *,
+    ev_tolerance: float = 1e-9,
 ) -> Feedback:
     """Grade one legal answer without mutating a session; shared by CLI and bot."""
     if not isfinite(ev_tolerance) or ev_tolerance < 0:
@@ -34,17 +38,31 @@ def grade_answer(
     if action not in exercise.legal_actions:
         raise ValueError("Select one of the exercise's legal actions")
     best_ev = solution.best_ev
-    best_actions = tuple(candidate for candidate, ev in solution.values
-                         if isclose(ev, best_ev, rel_tol=0.0, abs_tol=ev_tolerance))
+    best_actions = tuple(
+        candidate
+        for candidate, ev in solution.values
+        if isclose(ev, best_ev, rel_tol=0.0, abs_tol=ev_tolerance)
+    )
     selected_ev = solution.action_evs[action]
-    return Feedback(exercise.exercise_id, action, best_actions, action in best_actions,
-                    selected_ev, best_ev, max(0.0, best_ev - selected_ev), solution.values)
+    return Feedback(
+        exercise.exercise_id,
+        action,
+        best_actions,
+        action in best_actions,
+        selected_ev,
+        best_ev,
+        max(0.0, best_ev - selected_ev),
+        solution.values,
+    )
 
 
 def record_feedback(stats: SessionStats, feedback: Feedback) -> SessionStats:
     """Add an answer exactly once after the caller validates session/version IDs."""
-    return SessionStats(stats.answered + 1, stats.correct + int(feedback.is_correct),
-                        stats.total_ev_loss + feedback.ev_loss)
+    return SessionStats(
+        stats.answered + 1,
+        stats.correct + int(feedback.is_correct),
+        stats.total_ev_loss + feedback.ev_loss,
+    )
 
 
 @dataclass(slots=True)
@@ -68,8 +86,11 @@ class Trainer:
     """
 
     def __init__(
-        self, generator: SituationGenerator | None = None, *,
-        evaluator: Evaluator = optimal_action, ev_tolerance: float = 1e-9,
+        self,
+        generator: SituationGenerator | None = None,
+        *,
+        evaluator: Evaluator = optimal_action,
+        ev_tolerance: float = 1e-9,
     ) -> None:
         if not isfinite(ev_tolerance) or ev_tolerance < 0:
             raise ValueError("ev_tolerance must be finite and non-negative")
@@ -103,8 +124,12 @@ class Trainer:
             return session.exercise
         situation = self._generator.generate()
         solution = self._evaluator(situation.player_hand, (situation.dealer_upcard,), session.rules)
-        exercise = Exercise(uuid4().hex, situation, session.rules,
-                            tuple(action for action, _ in solution.values))
+        exercise = Exercise(
+            uuid4().hex,
+            situation,
+            session.rules,
+            tuple(action for action, _ in solution.values),
+        )
         session.exercise = exercise
         session.solution = solution
         session.feedback = None

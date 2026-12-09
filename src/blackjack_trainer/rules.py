@@ -98,10 +98,16 @@ class RuleSet:
                 raise ValueError(f"{name} must be at least 1")
 
         boolean_fields = (
-            "dealer_hit_soft_17", "insurance_allowed", "even_money_allowed",
-            "double_soft_hands", "double_after_split", "resplit_pairs",
-            "resplit_aces", "hit_split_aces",
-            "blackjack_after_split", "early_surrender_against_ace",
+            "dealer_hit_soft_17",
+            "insurance_allowed",
+            "even_money_allowed",
+            "double_soft_hands",
+            "double_after_split",
+            "resplit_pairs",
+            "resplit_aces",
+            "hit_split_aces",
+            "blackjack_after_split",
+            "early_surrender_against_ace",
             "early_surrender_against_ten",
         )
         for name in boolean_fields:

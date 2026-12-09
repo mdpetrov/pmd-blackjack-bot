@@ -14,7 +14,7 @@ from math import ceil
 from threading import RLock
 from typing import TYPE_CHECKING
 
-from blackjack_trainer.cards import CardValue, RANKS
+from blackjack_trainer.cards import RANKS, CardValue
 
 if TYPE_CHECKING:
     from PIL import Image, ImageDraw, ImageFont
@@ -75,8 +75,11 @@ class CardTable:
         _validate_text(self.footer, "footer", 240)
         if not isinstance(self.dealer, CardRow):
             raise TypeError("dealer must be a CardRow")
-        if (not isinstance(self.players, tuple) or not 1 <= len(self.players) <= MAX_PLAYER_ROWS
-                or any(not isinstance(player, CardRow) for player in self.players)):
+        if (
+            not isinstance(self.players, tuple)
+            or not 1 <= len(self.players) <= MAX_PLAYER_ROWS
+            or any(not isinstance(player, CardRow) for player in self.players)
+        ):
             raise ValueError(f"players must contain 1-{MAX_PLAYER_ROWS} CardRows")
 
 
@@ -94,7 +97,9 @@ def _pillow():
     try:
         from PIL import Image, ImageDraw, ImageFilter, ImageFont
     except ImportError as error:
-        raise CardRenderingError("Install image support with: python -m pip install -e '.[rendering]'") from error
+        raise CardRenderingError(
+            "Install image support with: python -m pip install -e '.[rendering]'"
+        ) from error
     return Image, ImageDraw, ImageFilter, ImageFont
 
 
@@ -104,7 +109,9 @@ def _font(size: int) -> ImageFont.FreeTypeFont:
     return _pillow()[3].load_default(size=size)
 
 
-def _fit_text(draw: ImageDraw.ImageDraw, text: str, width: int, size: int) -> tuple[str, ImageFont.FreeTypeFont]:
+def _fit_text(
+    draw: ImageDraw.ImageDraw, text: str, width: int, size: int
+) -> tuple[str, ImageFont.FreeTypeFont]:
     for candidate in range(size, max(12, size - 12) - 1, -1):
         font = _font(candidate)
         if draw.textlength(text, font=font) <= width:
@@ -125,7 +132,10 @@ def _card_face(value: CardValue | None, width: int, height: int) -> Image.Image:
     canvas = image.new("RGBA", (width + _PAD * 2, height + _PAD * 2), (0, 0, 0, 0))
     shadow = image.new("RGBA", canvas.size, (0, 0, 0, 0))
     image_draw.Draw(shadow).rounded_rectangle(
-        (_PAD, _PAD + 4, _PAD + width - 1, _PAD + height - 1), radius=max(7, width // 12), fill=(0, 0, 0, 82))
+        (_PAD, _PAD + 4, _PAD + width - 1, _PAD + height - 1),
+        radius=max(7, width // 12),
+        fill=(0, 0, 0, 82),
+    )
     canvas.alpha_composite(shadow.filter(image_filter.GaussianBlur(4)))
     draw = image_draw.Draw(canvas)
     box = (_PAD, _PAD, _PAD + width - 1, _PAD + height - 1)
@@ -147,12 +157,23 @@ def _draw_back(draw: ImageDraw.ImageDraw, width: int, height: int) -> None:
     for y in range(top + step, bottom - step // 2, step):
         for x in range(left + step, right - step // 2, step):
             radius = max(2, step // 5)
-            draw.polygon(((x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)),
-                         outline="#819e89")
+            draw.polygon(
+                ((x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)),
+                outline="#819e89",
+            )
     center = (_PAD + width // 2, _PAD + height // 2)
     radius = max(14, width // 6)
-    draw.ellipse((center[0]-radius, center[1]-radius, center[0]+radius, center[1]+radius),
-                 fill="#28574f", outline="#d0d5b9", width=1)
+    draw.ellipse(
+        (
+            center[0] - radius,
+            center[1] - radius,
+            center[0] + radius,
+            center[1] + radius,
+        ),
+        fill="#28574f",
+        outline="#d0d5b9",
+        width=1,
+    )
     draw.text(center, "?", font=_font(max(18, width // 4)), fill=_PAPER, anchor="mm")
 
 
@@ -161,11 +182,21 @@ def _draw_value(draw: ImageDraw.ImageDraw, value: CardValue, width: int, height:
     small = _font(max(12, height // 9))
     offset = max(8, width // 12)
     draw.text((_PAD + offset, _PAD + offset), rank, font=small, fill=_INK, anchor="lt")
-    draw.text((_PAD + width - offset, _PAD + height - offset), rank, font=small, fill=_INK, anchor="rb")
+    draw.text(
+        (_PAD + width - offset, _PAD + height - offset),
+        rank,
+        font=small,
+        fill=_INK,
+        anchor="rb",
+    )
     center = (_PAD + width // 2, _PAD + height // 2)
     draw.text(center, rank, font=_font(max(24, height * 2 // 5)), fill=_INK, anchor="mm")
     line_y = center[1] + height // 5
-    draw.line((center[0] - width // 7, line_y, center[0] + width // 7, line_y), fill="#d5c6a5", width=2)
+    draw.line(
+        (center[0] - width // 7, line_y, center[0] + width // 7, line_y),
+        fill="#d5c6a5",
+        width=2,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,13 +220,26 @@ def _row_layout(row: CardRow, width: int, target_height: int) -> _RowLayout:
     return _RowLayout(card_width, card_height, columns, 58 + cards_height + 24)
 
 
-def _draw_row(canvas: Image.Image, row: CardRow, position: tuple[int, int], width: int,
-              layout: _RowLayout, *, dealer: bool = False, panel_height: int | None = None) -> None:
+def _draw_row(
+    canvas: Image.Image,
+    row: CardRow,
+    position: tuple[int, int],
+    width: int,
+    layout: _RowLayout,
+    *,
+    dealer: bool = False,
+    panel_height: int | None = None,
+) -> None:
     draw = _pillow()[1].Draw(canvas)
     x, y = position
     height = layout.height if panel_height is None else panel_height
-    draw.rounded_rectangle((x, y, x + width - 1, y + height - 1), radius=18, fill=_PANEL,
-                           outline=_GOLD if row.active else None, width=2)
+    draw.rounded_rectangle(
+        (x, y, x + width - 1, y + height - 1),
+        radius=18,
+        fill=_PANEL,
+        outline=_GOLD if row.active else None,
+        width=2,
+    )
     # A supplied total is never allowed to reveal a hidden card or label one upcard.
     total = row.total if row.cards and None not in row.cards else None
     if dealer and len(row.cards) < 2:
@@ -207,16 +251,26 @@ def _draw_row(canvas: Image.Image, row: CardRow, position: tuple[int, int], widt
         score, font = _fit_text(draw, total, total_width - 12, 24)
         draw.text((x + width - 24, y + 20), score, font=font, fill=_GOLD, anchor="rt")
     if not row.cards:
-        draw.text((x + width // 2, y + 70), "No cards", font=_font(18), fill=_MUTED, anchor="mt")
+        draw.text(
+            (x + width // 2, y + 70),
+            "No cards",
+            font=_font(18),
+            fill=_MUTED,
+            anchor="mt",
+        )
         return
     for start in range(0, len(row.cards), layout.columns):
-        cards = row.cards[start:start + layout.columns]
+        cards = row.cards[start : start + layout.columns]
         occupied = len(cards) * layout.card_width + (len(cards) - 1) * 14
         left = x + (width - occupied) // 2
         top = y + 58 + start // layout.columns * (layout.card_height + 14)
         for column, value in enumerate(cards):
             face = _card_face(value, layout.card_width, layout.card_height)
-            canvas.paste(face, (left + column * (layout.card_width + 14) - _PAD, top - _PAD), face)
+            canvas.paste(
+                face,
+                (left + column * (layout.card_width + 14) - _PAD, top - _PAD),
+                face,
+            )
 
 
 def render_card_table(table: CardTable) -> bytes:
@@ -237,21 +291,43 @@ def render_card_table(table: CardTable) -> bytes:
         cell_width = (inner_width - _GAP * (columns - 1)) // columns
         target_height = 244 if columns == 1 else 200 if columns == 2 else 176
         layouts = [_row_layout(row, cell_width, target_height) for row in table.players]
-        band_heights = [max(layout.height for layout in layouts[index:index + columns])
-                        for index in range(0, len(layouts), columns)]
-        height = 126 + dealer_layout.height + _GAP + sum(band_heights) + _GAP * (len(band_heights)-1) + 70
+        band_heights = [
+            max(layout.height for layout in layouts[index : index + columns])
+            for index in range(0, len(layouts), columns)
+        ]
+        height = (
+            126
+            + dealer_layout.height
+            + _GAP
+            + sum(band_heights)
+            + _GAP * (len(band_heights) - 1)
+            + 70
+        )
         canvas = image.new("RGB", (_WIDTH, height), _FELT)
         draw = image_draw.Draw(canvas)
         draw.text((_MARGIN, 26), "BLACKJACK TRAINER", font=_font(16), fill=_MUTED, anchor="lt")
         title, font = _fit_text(draw, table.title, inner_width, 36)
         draw.text((_MARGIN, 56), title, font=font, fill=_TEXT, anchor="lt")
         draw.line((_MARGIN, 106, _WIDTH - _MARGIN, 106), fill="#56776a", width=1)
-        _draw_row(canvas, table.dealer, (_MARGIN, 126), inner_width, dealer_layout, dealer=True)
+        _draw_row(
+            canvas,
+            table.dealer,
+            (_MARGIN, 126),
+            inner_width,
+            dealer_layout,
+            dealer=True,
+        )
         top = 126 + dealer_layout.height + _GAP
         for index, row in enumerate(table.players):
             band, column = divmod(index, columns)
-            _draw_row(canvas, row, (_MARGIN + column * (cell_width + _GAP), top), cell_width,
-                      layouts[index], panel_height=band_heights[band])
+            _draw_row(
+                canvas,
+                row,
+                (_MARGIN + column * (cell_width + _GAP), top),
+                cell_width,
+                layouts[index],
+                panel_height=band_heights[band],
+            )
             if column == columns - 1 or index == len(table.players) - 1:
                 top += band_heights[band] + _GAP
         footer, font = _fit_text(draw, table.footer, inner_width, 18)

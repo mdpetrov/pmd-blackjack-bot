@@ -2,8 +2,13 @@
 
 from collections.abc import Callable
 
-from blackjack_trainer.settings import RULE_OPTIONS, RuleOption, format_rule_value, update_rule
 from blackjack_trainer.rules import DEFAULT_RULES, RuleSet
+from blackjack_trainer.settings import (
+    RULE_OPTIONS,
+    RuleOption,
+    format_rule_value,
+    update_rule,
+)
 
 
 def _find_option(selection: str, options: tuple[RuleOption, ...]) -> RuleOption | None:
@@ -14,11 +19,15 @@ def _find_option(selection: str, options: tuple[RuleOption, ...]) -> RuleOption 
 
 
 def select_rules(
-    initial_rules: RuleSet = DEFAULT_RULES, *,
-    read: Callable[[str], str] = input, write: Callable[[str], None] = print,
-    title: str = "Practice settings (this session)", start_label: str = "start practice",
+    initial_rules: RuleSet = DEFAULT_RULES,
+    *,
+    read: Callable[[str], str] = input,
+    write: Callable[[str], None] = print,
+    title: str = "Practice settings (this session)",
+    start_label: str = "start practice",
     cancel_message: str = "Practice cancelled.",
-    options: tuple[RuleOption, ...] = RULE_OPTIONS, default_rules: RuleSet = DEFAULT_RULES,
+    options: tuple[RuleOption, ...] = RULE_OPTIONS,
+    default_rules: RuleSet = DEFAULT_RULES,
 ) -> RuleSet | None:
     """Review/edit rules, then start with Enter/s; return None if cancelled.
 
@@ -31,12 +40,16 @@ def select_rules(
     try:
         while True:
             lines = [f"\n{title}"]
-            lines.extend(f"{index:>2}. {option.label}: {format_rule_value(rules, option)}"
-                         for index, option in enumerate(options, start=1))
-            lines.extend([
-                "Related resplit settings are adjusted together when necessary.",
-                f"Enter / s: {start_label} | r: reset defaults | q: quit",
-            ])
+            lines.extend(
+                f"{index:>2}. {option.label}: {format_rule_value(rules, option)}"
+                for index, option in enumerate(options, start=1)
+            )
+            lines.extend(
+                [
+                    "Related resplit settings are adjusted together when necessary.",
+                    f"Enter / s: {start_label} | r: reset defaults | q: quit",
+                ]
+            )
             write("\n".join(lines))
             selection = read("Select setting: ").strip().lower()
             if selection in ("", "s", "start"):
@@ -51,8 +64,9 @@ def select_rules(
             if option is None:
                 write("Select a listed setting, start, reset, or quit.")
                 continue
-            hint = option.hint or " | ".join(f"{index}: {choice.value}"
-                                             for index, choice in enumerate(option.choices, start=1))
+            hint = option.hint or " | ".join(
+                f"{index}: {choice.value}" for index, choice in enumerate(option.choices, start=1)
+            )
             while True:
                 value = read(f"{option.label} ({hint}; Enter/back keeps current): ").strip()
                 if value.lower() in ("q", "quit"):

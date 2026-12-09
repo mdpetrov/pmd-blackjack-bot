@@ -1,7 +1,6 @@
 """Text terminal adapter for decision exercises; no Telegram dependencies."""
 
 import argparse
-from time import sleep
 from collections.abc import Callable, Sequence
 from random import Random
 
@@ -11,7 +10,12 @@ from blackjack_trainer.practice.models import Exercise, Feedback, SessionStats
 from blackjack_trainer.practice.service import Trainer
 from blackjack_trainer.practice.settings_cli import select_rules
 from blackjack_trainer.presentation.hand_labels import format_hand_total
-from blackjack_trainer.rules import DEFAULT_RULES, DealerProcedure, RuleSet, SurrenderRule
+from blackjack_trainer.rules import (
+    DEFAULT_RULES,
+    DealerProcedure,
+    RuleSet,
+    SurrenderRule,
+)
 from blackjack_trainer.theory.strategy import Action
 
 
@@ -21,8 +25,13 @@ def _format_card(card: int) -> str:
 
 def _format_rules(rules: RuleSet) -> str:
     dealer = "H17" if rules.dealer_hit_soft_17 else "S17"
-    double = ("any initial total" if rules.double_totals == tuple(range(4, 22))
-              else ",".join(map(str, rules.double_totals)) if rules.double_totals else "disabled")
+    double = (
+        "any initial total"
+        if rules.double_totals == tuple(range(4, 22))
+        else ",".join(map(str, rules.double_totals))
+        if rules.double_totals
+        else "disabled"
+    )
     return (
         f"Rules: {dealer}; {rules.dealer_procedure.value}; surrender {rules.surrender.value}\n"
         f"Double: {double}; soft {'yes' if rules.double_soft_hands else 'no'}; "
@@ -48,15 +57,23 @@ def _format_exercise(exercise: Exercise, number: int, total_questions: int) -> s
         rules = exercise.rules
         if rules.dealer_procedure is DealerProcedure.HOLE_CARD_PEEK:
             early = rules.surrender is SurrenderRule.EARLY and (
-                rules.early_surrender_against_ace if situation.dealer_upcard == 11
+                rules.early_surrender_against_ace
+                if situation.dealer_upcard == 11
                 else rules.early_surrender_against_ten
             )
-            lines.append("Early surrender is before the peek; action EVs include blackjack risk."
-                         if early else "Dealer checked: no blackjack.")
+            lines.append(
+                "Early surrender is before the peek; action EVs include blackjack risk."
+                if early
+                else "Dealer checked: no blackjack."
+            )
         else:
             lines.append("Dealer blackjack remains possible.")
-    lines.append("  ".join(f"{index}. {action.title()}"
-                           for index, action in enumerate(exercise.legal_actions, start=1)))
+    lines.append(
+        "  ".join(
+            f"{index}. {action.title()}"
+            for index, action in enumerate(exercise.legal_actions, start=1)
+        )
+    )
     return "\n".join(lines)
 
 
@@ -69,8 +86,10 @@ def _parse_action(text: str, legal_actions: tuple[Action, ...]) -> Action | None
 
 def _format_feedback(feedback: Feedback) -> str:
     best = ", ".join(action.title() for action in feedback.best_actions)
-    lines = [f"{'Correct!' if feedback.is_correct else 'Incorrect.'} Best: {best}.",
-             "Action       EV per original wager"]
+    lines = [
+        f"{'Correct!' if feedback.is_correct else 'Incorrect.'} Best: {best}.",
+        "Action       EV per original wager",
+    ]
     for action, ev in feedback.action_evs:
         marker = " *" if action in feedback.best_actions else ""
         lines.append(f"{action.title():<12} {ev:+.2%}{marker}")
@@ -86,8 +105,12 @@ def _format_summary(stats: SessionStats) -> str:
 
 
 def run_session(
-    trainer: Trainer, questions: int = 10, rules: RuleSet = DEFAULT_RULES, *,
-    read: Callable[[str], str] = input, write: Callable[[str], None] = print,
+    trainer: Trainer,
+    questions: int = 10,
+    rules: RuleSet = DEFAULT_RULES,
+    *,
+    read: Callable[[str], str] = input,
+    write: Callable[[str], None] = print,
 ) -> SessionStats:
     """Run a terminal session; injectable I/O also supports noninteractive tests.
 
@@ -137,14 +160,29 @@ def _positive_int(value: str) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point: choose session length, generation mode, and optional seed."""
-    parser = argparse.ArgumentParser(description="Practice optimal blackjack decisions in your terminal.")
-    parser.add_argument("-q", "--questions", type=_positive_int, default=10,
-                        help="number of exercises (default: 10)")
-    parser.add_argument("-m", "--mode", choices=[mode.value for mode in GenerationMode],
-                        default=GenerationMode.BALANCED.value,
-                        help="balanced hard/soft/pair groups or random deals (default: balanced)")
+    parser = argparse.ArgumentParser(
+        description="Practice optimal blackjack decisions in your terminal."
+    )
+    parser.add_argument(
+        "-q",
+        "--questions",
+        type=_positive_int,
+        default=10,
+        help="number of exercises (default: 10)",
+    )
+    parser.add_argument(
+        "-m",
+        "--mode",
+        choices=[mode.value for mode in GenerationMode],
+        default=GenerationMode.BALANCED.value,
+        help="balanced hard/soft/pair groups or random deals (default: balanced)",
+    )
     parser.add_argument("-s", "--seed", type=int, help="repeat the same generated card situations")
-    parser.add_argument("--defaults", action="store_true", help="skip settings selection and use DEFAULT_RULES")
+    parser.add_argument(
+        "--defaults",
+        action="store_true",
+        help="skip settings selection and use DEFAULT_RULES",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     rules = DEFAULT_RULES if args.defaults else select_rules()
     if rules is None:

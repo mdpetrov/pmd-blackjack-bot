@@ -11,11 +11,18 @@ from typing import Final, NamedTuple
 from blackjack_trainer.cards import RANKS, CardValue, add_card, hand_state
 from blackjack_trainer.rules import DEFAULT_RULES, DealerProcedure, RuleSet
 
-
 # Fixed probabilities in RANKS order. Ten combines 10/J/Q/K.
 DRAW_PROBABILITIES: Final[tuple[float, ...]] = (
-    1 / 13, 1 / 13, 1 / 13, 1 / 13, 1 / 13,
-    1 / 13, 1 / 13, 1 / 13, 4 / 13, 1 / 13,
+    1 / 13,
+    1 / 13,
+    1 / 13,
+    1 / 13,
+    1 / 13,
+    1 / 13,
+    1 / 13,
+    1 / 13,
+    4 / 13,
+    1 / 13,
 )
 
 
@@ -36,7 +43,8 @@ class DealerProbabilities(NamedTuple):
 
 
 def dealer_probabilities(
-    dealer_hand: Iterable[CardValue], rules: RuleSet = DEFAULT_RULES,
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet = DEFAULT_RULES,
 ) -> DealerProbabilities:
     """Return dealer outcomes at a normal player decision, deriving peek behavior.
 
@@ -54,12 +62,14 @@ def dealer_probabilities(
     excluded: CardValue | None = None
     if _dealer_peeks(cards, rules):
         excluded = 10 if cards[0] == 11 else 11
-    return _dealer_outcomes(total, soft_aces, min(len(cards), 3),
-                            rules.dealer_hit_soft_17, excluded)
+    return _dealer_outcomes(
+        total, soft_aces, min(len(cards), 3), rules.dealer_hit_soft_17, excluded
+    )
 
 
 def dealer_blackjack_probability(
-    dealer_hand: Iterable[CardValue], rules: RuleSet = DEFAULT_RULES,
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet = DEFAULT_RULES,
 ) -> float:
     """Return natural probability at player turn, with the same assumptions as
     dealer_probabilities(). Peek ace/ten upcards give zero; no-peek ace gives
@@ -72,7 +82,8 @@ def dealer_blackjack_probability(
 
 
 def _prepare_dealer_hand(
-    dealer_hand: Iterable[CardValue], rules: RuleSet,
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet,
 ) -> tuple[tuple[CardValue, ...], int, int]:
     """Validate information and return (cards, total, soft aces)."""
     if not isinstance(rules, RuleSet):
@@ -86,8 +97,11 @@ def _prepare_dealer_hand(
 
 def _dealer_peeks(dealer_hand: tuple[CardValue, ...], rules: RuleSet) -> bool:
     """Whether one ace/ten upcard implies a completed negative peek at player turn."""
-    return (rules.dealer_procedure is DealerProcedure.HOLE_CARD_PEEK
-            and len(dealer_hand) == 1 and dealer_hand[0] in (10, 11))
+    return (
+        rules.dealer_procedure is DealerProcedure.HOLE_CARD_PEEK
+        and len(dealer_hand) == 1
+        and dealer_hand[0] in (10, 11)
+    )
 
 
 def _unconditional_blackjack_probability(dealer_hand: tuple[CardValue, ...]) -> float:
@@ -102,7 +116,10 @@ def _unconditional_blackjack_probability(dealer_hand: tuple[CardValue, ...]) -> 
 
 @lru_cache(maxsize=8_192)
 def _dealer_outcomes(
-    total: int, soft_aces: int, card_count: int, hit_soft_17: bool,
+    total: int,
+    soft_aces: int,
+    card_count: int,
+    hit_soft_17: bool,
     excluded_hole_card: CardValue | None = None,
 ) -> DealerProbabilities:
     """Evaluate a validated hand; card counts above two share the value three."""
@@ -114,10 +131,11 @@ def _dealer_outcomes(
         probabilities = [0.0] * 7
         probabilities[total - 17] = 1.0
         return DealerProbabilities(*probabilities)
-    allowed_probability = (1.0 if excluded_hole_card is None
-                           else 1.0 - DRAW_PROBABILITIES[excluded_hole_card - 2])
+    allowed_probability = (
+        1.0 if excluded_hole_card is None else 1.0 - DRAW_PROBABILITIES[excluded_hole_card - 2]
+    )
     probabilities = [0.0] * 7
-    for card, probability in zip(RANKS, DRAW_PROBABILITIES):
+    for card, probability in zip(RANKS, DRAW_PROBABILITIES, strict=False):
         if card == excluded_hole_card:
             continue
         next_total, next_soft_aces = add_card(total, soft_aces, card)

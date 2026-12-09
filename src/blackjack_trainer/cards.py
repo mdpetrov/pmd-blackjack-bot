@@ -8,7 +8,6 @@ This representation does not retain suits or distinguish ten-value ranks.
 from collections.abc import Iterable
 from typing import Final, Literal
 
-
 type CardValue = Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 # Ten non-negative counts, one for each value in RANKS (not individual cards).
 type Shoe = tuple[int, ...]

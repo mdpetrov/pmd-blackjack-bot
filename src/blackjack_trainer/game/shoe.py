@@ -1,10 +1,10 @@
 """Drawable finite shoe with a random 10-20% cut-card reserve."""
 
+from collections.abc import Iterable
 from math import ceil, floor
 from random import Random
-from collections.abc import Iterable
 
-from blackjack_trainer.cards import CardValue, RANKS, hand_state, initial_shoe
+from blackjack_trainer.cards import RANKS, CardValue, hand_state, initial_shoe
 
 
 class ShoeExhaustedError(ValueError):
@@ -19,8 +19,12 @@ class FiniteShoe:
     """
 
     def __init__(
-        self, decks: int = 6, rng: Random | None = None, *,
-        ordered_cards: Iterable[CardValue] | None = None, cut_index: int | None = None,
+        self,
+        decks: int = 6,
+        rng: Random | None = None,
+        *,
+        ordered_cards: Iterable[CardValue] | None = None,
+        cut_index: int | None = None,
     ) -> None:
         initial_shoe(decks)
         self.decks = decks
@@ -40,7 +44,11 @@ class FiniteShoe:
                 raise ValueError("cut_index must be inside the shoe")
 
     def shuffle(self) -> None:
-        cards = [card for card, count in zip(RANKS, initial_shoe(self.decks)) for _ in range(count)]
+        cards = [
+            card
+            for card, count in zip(RANKS, initial_shoe(self.decks), strict=False)
+            for _ in range(count)
+        ]
         self._rng.shuffle(cards)
         self._cards = tuple(cards)
         self._position = 0

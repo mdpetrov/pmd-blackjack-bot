@@ -16,22 +16,24 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Literal, NamedTuple
 
-from blackjack_trainer.cards import CardValue, RANKS, add_card, hand_state
+from blackjack_trainer.cards import RANKS, CardValue, add_card, hand_state
 from blackjack_trainer.rules import (
-    DEFAULT_RULES, DealerBlackjackLoss, RuleSet, SurrenderRule,
+    DEFAULT_RULES,
+    DealerBlackjackLoss,
+    RuleSet,
+    SurrenderRule,
 )
 from blackjack_trainer.theory.probabilities import (
-    DRAW_PROBABILITIES, _dealer_peeks, _prepare_dealer_hand,
+    DRAW_PROBABILITIES,
+    _dealer_peeks,
+    _prepare_dealer_hand,
     _unconditional_blackjack_probability,
-    dealer_blackjack_probability, dealer_probabilities,
+    dealer_blackjack_probability,
+    dealer_probabilities,
 )
-
 
 type Action = Literal["stand", "hit", "double", "split", "surrender"]
 type ActionValues = tuple[tuple[Action, float], ...]
-
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,8 +131,11 @@ def optimal_action(
 
 
 def stand_expected_value(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
-    rules: RuleSet = DEFAULT_RULES, *, from_split: bool = False,
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet = DEFAULT_RULES,
+    *,
+    from_split: bool = False,
 ) -> float:
     """Return stand EV for one unit wager; inputs/timing follow optimal_action.
 
@@ -144,8 +149,11 @@ def stand_expected_value(
 
 
 def hit_expected_value(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
-    rules: RuleSet = DEFAULT_RULES, *, from_split: bool = False,
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet = DEFAULT_RULES,
+    *,
+    from_split: bool = False,
 ) -> float:
     """Hit once, then optimize hit/stand; inputs/timing follow optimal_action.
 
@@ -159,8 +167,11 @@ def hit_expected_value(
 
 
 def compare_hit_and_stand(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
-    rules: RuleSet = DEFAULT_RULES, *, from_split: bool = False,
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet = DEFAULT_RULES,
+    *,
+    from_split: bool = False,
 ) -> HitStandValues:
     """Compare only hit and stand; inputs/timing follow hit_expected_value.
 
@@ -168,12 +179,15 @@ def compare_hit_and_stand(
     use stand_expected_value() for a finished or restricted hand.
     """
     hand, context = _prepare_hit_decision(player_hand, dealer_hand, rules, from_split)
-    return HitStandValues(_initial_action_value("stand", hand, context),
-                          _initial_action_value("hit", hand, context))
+    return HitStandValues(
+        _initial_action_value("stand", hand, context),
+        _initial_action_value("hit", hand, context),
+    )
 
 
 def double_expected_value(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
     rules: RuleSet = DEFAULT_RULES,
 ) -> float:
     """Force a legal double: wager two units, draw once, then stand.
@@ -187,7 +201,8 @@ def double_expected_value(
 
 
 def split_expected_value(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
     rules: RuleSet = DEFAULT_RULES,
 ) -> float:
     """Force a legal equal-value split, then optimize all resulting hands.
@@ -201,7 +216,8 @@ def split_expected_value(
 
 
 def surrender_expected_value(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
     rules: RuleSet = DEFAULT_RULES,
 ) -> float:
     """Force legal initial-hand surrender, deriving early/late timing from rules.
@@ -215,8 +231,11 @@ def surrender_expected_value(
 
 
 def _prepare_decision(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
-    rules: RuleSet, *, from_split: bool = False,
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet,
+    *,
+    from_split: bool = False,
 ) -> tuple[_Hand, _Context]:
     """Validate information and derive calculation context from the rule set."""
     dealer, _, _ = _prepare_dealer_hand(dealer_hand, rules)
@@ -227,14 +246,22 @@ def _prepare_decision(
         raise ValueError("player_hand must contain at least two cards")
     total, soft_aces = hand_state(cards)
     pair_value = cards[0] if len(cards) == 2 and cards[0] == cards[1] else 0
-    hand = _Hand(total, soft_aces, min(len(cards), 3), pair_value,
-                 from_split=from_split, from_split_aces=from_split and cards[0] == 11)
+    hand = _Hand(
+        total,
+        soft_aces,
+        min(len(cards), 3),
+        pair_value,
+        from_split=from_split,
+        from_split_aces=from_split and cards[0] == 11,
+    )
     return hand, _Context(dealer, replace(rules, number_of_decks=1))
 
 
 def _prepare_hit_decision(
-    player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
-    rules: RuleSet, from_split: bool,
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
+    rules: RuleSet,
+    from_split: bool,
 ) -> tuple[_Hand, _Context]:
     """Prepare a single hand on which hitting must be legal."""
     hand, context = _prepare_decision(player_hand, dealer_hand, rules, from_split=from_split)
@@ -246,7 +273,9 @@ def _prepare_hit_decision(
 
 
 def _evaluate_forced_action(
-    action: Action, player_hand: Iterable[CardValue], dealer_hand: Iterable[CardValue],
+    action: Action,
+    player_hand: Iterable[CardValue],
+    dealer_hand: Iterable[CardValue],
     rules: RuleSet,
 ) -> float:
     """Validate one requested action without computing the other root actions."""
@@ -260,8 +289,11 @@ def _evaluate_forced_action(
 
 def _is_natural(hand: _Hand, rules: RuleSet) -> bool:
     """Whether this two-card 21 receives natural-blackjack treatment."""
-    return (hand.card_count == 2 and hand.total == 21
-            and (not hand.from_split or rules.blackjack_after_split))
+    return (
+        hand.card_count == 2
+        and hand.total == 21
+        and (not hand.from_split or rules.blackjack_after_split)
+    )
 
 
 def _dealer_round_finished(context: _Context) -> bool:
@@ -273,8 +305,12 @@ def _dealer_round_finished(context: _Context) -> bool:
 def _can_surrender(hand: _Hand, context: _Context, *, before_peek: bool = False) -> bool:
     """Apply eligibility, inferred surrender timing, and upcard exclusions."""
     rules = context.rules
-    if (hand.from_split or hand.card_count != 2 or hand.total >= 21
-            or _dealer_round_finished(context)):
+    if (
+        hand.from_split
+        or hand.card_count != 2
+        or hand.total >= 21
+        or _dealer_round_finished(context)
+    ):
         return False
     if rules.surrender is SurrenderRule.NONE:
         return False
@@ -299,13 +335,19 @@ def _legal_actions(hand: _Hand, hands_created: int, context: _Context) -> tuple[
     ace_restricted = hand.from_split_aces and not rules.hit_split_aces
     if not ace_restricted:
         actions.append("hit")
-        if (hand.card_count == 2 and hand.total in rules.double_totals
-                and (not hand.soft_aces or rules.double_soft_hands)
-                and (not hand.from_split or rules.double_after_split)):
+        if (
+            hand.card_count == 2
+            and hand.total in rules.double_totals
+            and (not hand.soft_aces or rules.double_soft_hands)
+            and (not hand.from_split or rules.double_after_split)
+        ):
             actions.append("double")
-    if (hand.pair_value and hands_created < rules.max_split_hands
-            and (not hand.from_split or rules.resplit_pairs)
-            and (not hand.from_split or hand.pair_value != 11 or rules.resplit_aces)):
+    if (
+        hand.pair_value
+        and hands_created < rules.max_split_hands
+        and (not hand.from_split or rules.resplit_pairs)
+        and (not hand.from_split or hand.pair_value != 11 or rules.resplit_aces)
+    ):
         actions.append("split")
     if _can_surrender(hand, context):
         actions.append("surrender")
@@ -316,38 +358,55 @@ def _hand_after_draw(hand: _Hand, card: CardValue) -> _Hand:
     """Update hand value, card count, and pair eligibility after one draw."""
     total, soft_aces = add_card(hand.total, hand.soft_aces, card)
     return hand._replace(
-        total=total, soft_aces=soft_aces, card_count=min(hand.card_count + 1, 3),
+        total=total,
+        soft_aces=soft_aces,
+        card_count=min(hand.card_count + 1, 3),
         pair_value=card if hand.card_count == 1 and hand.pair_value == card else 0,
     )
 
 
 @lru_cache(maxsize=131_072)
 def _round_expected_value(
-    hands: tuple[_Hand, ...], hands_created: int, context: _Context,
+    hands: tuple[_Hand, ...],
+    hands_created: int,
+    context: _Context,
 ) -> float:
     """Optimize the current hand and subsequent hands under one global hand cap."""
     if not hands:
         return 0.0
     hand, *rest = hands
     if hand.card_count == 1:
-        return sum(probability * _round_expected_value(
-            (_hand_after_draw(hand, card), *rest), hands_created, context,
-        ) for card, probability in zip(RANKS, DRAW_PROBABILITIES))
+        return sum(
+            probability
+            * _round_expected_value(
+                (_hand_after_draw(hand, card), *rest),
+                hands_created,
+                context,
+            )
+            for card, probability in zip(RANKS, DRAW_PROBABILITIES, strict=False)
+        )
     return max(value for _, value in _action_expected_values(hands, hands_created, context))
 
 
 @lru_cache(maxsize=131_072)
 def _action_expected_values(
-    hands: tuple[_Hand, ...], hands_created: int, context: _Context,
+    hands: tuple[_Hand, ...],
+    hands_created: int,
+    context: _Context,
 ) -> ActionValues:
     """Evaluate all legal actions without exposing hidden dealer cards."""
-    return tuple((action, _action_expected_value(action, hands, hands_created, context))
-                 for action in _legal_actions(hands[0], hands_created, context))
+    return tuple(
+        (action, _action_expected_value(action, hands, hands_created, context))
+        for action in _legal_actions(hands[0], hands_created, context)
+    )
 
 
 @lru_cache(maxsize=65_536)
 def _action_expected_value(
-    action: Action, hands: tuple[_Hand, ...], hands_created: int, context: _Context,
+    action: Action,
+    hands: tuple[_Hand, ...],
+    hands_created: int,
+    context: _Context,
 ) -> float:
     """Force the current action and optimize every subsequent player decision."""
     hand, *remaining_hands = hands
@@ -358,24 +417,33 @@ def _action_expected_value(
         loss = -0.5
         if context.rules.surrender is SurrenderRule.LATE:
             loss -= 0.5 * dealer_blackjack_probability(
-                context.dealer_hand, context.rules,
+                context.dealer_hand,
+                context.rules,
             )
         return loss + _round_expected_value(rest, hands_created, context)
     if action == "split":
         rank = hand.pair_value
-        first = _Hand(rank, int(rank == 11), 1, rank, True, rank == 11,
-                      owns_original_wager=hand.owns_original_wager)
+        first = _Hand(
+            rank,
+            int(rank == 11),
+            1,
+            rank,
+            True,
+            rank == 11,
+            owns_original_wager=hand.owns_original_wager,
+        )
         second = first._replace(owns_original_wager=False)
         return _round_expected_value((first, second, *rest), hands_created + 1, context)
     if action not in ("hit", "double"):
         raise ValueError(f"Unknown action: {action}")
     value = 0.0
-    for card, probability in zip(RANKS, DRAW_PROBABILITIES):
+    for card, probability in zip(RANKS, DRAW_PROBABILITIES, strict=False):
         child = _hand_after_draw(hand, card)
         if action == "double":
             child = child._replace(wager=2)
-            continuation = (_settle_hand(child, context)
-                            + _round_expected_value(rest, hands_created, context))
+            continuation = _settle_hand(child, context) + _round_expected_value(
+                rest, hands_created, context
+            )
         else:
             continuation = _round_expected_value((child, *rest), hands_created, context)
         value += probability * continuation
@@ -392,29 +460,36 @@ def _settle_hand(hand: _Hand, context: _Context) -> float:
         if wager == int(hand.owns_original_wager):
             return -float(wager)
         probability = dealer_blackjack_probability(
-            context.dealer_hand, rules,
+            context.dealer_hand,
+            rules,
         )
         return -wager + (wager - int(hand.owns_original_wager)) * probability
     if _is_natural(hand, rules):
         probability = dealer_blackjack_probability(
-            context.dealer_hand, rules,
+            context.dealer_hand,
+            rules,
         )
         return float(rules.blackjack_payout) * wager * (1 - probability)
     dealer = dealer_probabilities(
-        context.dealer_hand, rules,
+        context.dealer_hand,
+        rules,
     )
-    blackjack_loss = (wager if rules.dealer_blackjack_loss is DealerBlackjackLoss.ALL_BETS
-                      else int(hand.owns_original_wager))
+    blackjack_loss = (
+        wager
+        if rules.dealer_blackjack_loss is DealerBlackjackLoss.ALL_BETS
+        else int(hand.owns_original_wager)
+    )
     value = wager * dealer.bust - blackjack_loss * dealer.blackjack
-    for total, probability in zip(range(17, 22), dealer[:5]):
+    for total, probability in zip(range(17, 22), dealer[:5], strict=False):
         value += wager * ((hand.total > total) - (hand.total < total)) * probability
     return value
 
 
 def _early_surrender_before_peek(hand: _Hand, context: _Context) -> bool:
     """Whether an early surrender choice precedes the inferred dealer check."""
-    return (_dealer_peeks(context.dealer_hand, context.rules)
-            and _can_surrender(hand, context, before_peek=True))
+    return _dealer_peeks(context.dealer_hand, context.rules) and _can_surrender(
+        hand, context, before_peek=True
+    )
 
 
 def _include_peek_risk(conditional_ev: float, context: _Context) -> float:

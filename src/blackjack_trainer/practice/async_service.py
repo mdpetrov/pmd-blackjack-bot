@@ -12,7 +12,11 @@ from uuid import uuid4
 
 from blackjack_trainer.practice.generator import GenerationMode, HandGenerator
 from blackjack_trainer.practice.models import Exercise, Situation
-from blackjack_trainer.practice.service import AlreadyAnsweredError, grade_answer, record_feedback
+from blackjack_trainer.practice.service import (
+    AlreadyAnsweredError,
+    grade_answer,
+    record_feedback,
+)
 from blackjack_trainer.practice.state import PracticeSnapshot, validate_values
 from blackjack_trainer.rules import RuleSet
 from blackjack_trainer.storage.cache import EstimationCache, cache_key
@@ -32,7 +36,11 @@ class AsyncEvaluator(Protocol):
 
 def _decode_solution(value: object) -> StrategyResult | None:
     try:
-        if not isinstance(value, dict) or set(value) != {"values"} or not isinstance(value["values"], list):
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"values"}
+            or not isinstance(value["values"], list)
+        ):
             return None
         values = tuple(tuple(pair) for pair in value["values"] if isinstance(pair, list))
         if len(values) != len(value["values"]):
@@ -72,7 +80,10 @@ class CachedEvaluator:
     async def evaluate(self, situation: Situation, rules: RuleSet) -> StrategyResult:
         if self._closed:
             raise EvaluationError("The evaluator is closed")
-        request = {"player_hand": sorted(situation.player_hand), "dealer_upcard": situation.dealer_upcard}
+        request = {
+            "player_hand": sorted(situation.player_hand),
+            "dealer_upcard": situation.dealer_upcard,
+        }
         key = cache_key("strategy", rules, request)
         try:
             await self._initialize()
@@ -95,27 +106,39 @@ class CachedEvaluator:
         except Exception as error:
             raise EvaluationError("Could not calculate this exercise") from error
 
-    async def _calculate(self, situation: Situation, rules: RuleSet,
-                         request: dict[str, JSONValue]) -> StrategyResult:
+    async def _calculate(
+        self, situation: Situation, rules: RuleSet, request: dict[str, JSONValue]
+    ) -> StrategyResult:
         async with self._slots:
             cached = _decode_solution(await self.cache.get("strategy", rules, request))
             if cached is not None:
                 return cached
             if self._pool is None:
-                self._pool = ProcessPoolExecutor(max_workers=self.workers,
-                                                 mp_context=multiprocessing.get_context("spawn"))
+                self._pool = ProcessPoolExecutor(
+                    max_workers=self.workers,
+                    mp_context=multiprocessing.get_context("spawn"),
+                )
             pool = self._pool
             try:
                 solution = await asyncio.get_running_loop().run_in_executor(
-                    pool, optimal_action, situation.player_hand, (situation.dealer_upcard,), rules)
+                    pool,
+                    optimal_action,
+                    situation.player_hand,
+                    (situation.dealer_upcard,),
+                    rules,
+                )
             except BrokenProcessPool:
                 if self._pool is pool:
                     pool.shutdown(wait=False, cancel_futures=True)
                     self._pool = None
                 raise
             validate_values(solution.values)
-            await self.cache.put("strategy", rules, request,
-                                 {"values": [[action, value] for action, value in solution.values]})
+            await self.cache.put(
+                "strategy",
+                rules,
+                request,
+                {"values": [[action, value] for action, value in solution.values]},
+            )
             return solution
 
     async def aclose(self) -> None:
@@ -137,9 +160,16 @@ class PracticeSessions:
         situation = generator.generate()
         solution = await self.evaluator.evaluate(situation, rules)
         validate_values(solution.values)
-        return Exercise(uuid4().hex, situation, rules, tuple(action for action, _ in solution.values))
+        return Exercise(
+            uuid4().hex,
+            situation,
+            rules,
+            tuple(action for action, _ in solution.values),
+        )
 
-    async def start(self, rules: RuleSet, mode: GenerationMode, *, rng: Random | None = None) -> PracticeSnapshot:
+    async def start(
+        self, rules: RuleSet, mode: GenerationMode, *, rng: Random | None = None
+    ) -> PracticeSnapshot:
         generator = HandGenerator(mode, rng)
         exercise = await self._exercise(generator, rules)
         return PracticeSnapshot(uuid4().hex, rules, generator.snapshot(), exercise)

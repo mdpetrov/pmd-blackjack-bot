@@ -7,9 +7,8 @@ infinite-deck draws. No third-party packages are required for terminal practice.
 
 The bot provides long-polling startup, a main menu, saved table rules, reset/back
 navigation, help, decision practice, and finite-shoe game simulation. EV-table
-navigation is still pending. Unanswered practice questions include a
-Pillow-rendered card image plus full text and controls. Existing CLI modes remain
-available and continue using text cards.
+navigation is still pending. Practice and games use compact text cards with
+suits, face ranks, and inline action buttons. Existing CLI modes remain available.
 
 Use a Linux/WSL virtual environment (keep it separate from a Windows environment):
 
@@ -87,11 +86,10 @@ Open Practice or `/practice`, then start a balanced or random session. Balanced
 visits hard hands, soft hands, and pairs once in every three questions; random
 uses independent infinite-deck card draws. The rule summary appears once when a
 new session starts. Each question shows two player cards, one dealer upcard,
-a card-image preview, and its legal action buttons. Brief dealer-check context
-remains with each relevant hand. Text card labels include decorative suits that
-stay the same when the question is answered or resumed; suits do not affect the
-value-based estimator. You can also type an action's English name. No chips or
-full hands are played out.
+and its legal action buttons. Brief dealer-check context remains with each
+relevant hand. Text labels include 10/J/Q/K and suits, stable when a question is
+answered or resumed. All four ten-valued ranks retain value 10 in the estimator.
+You can also type an action's English name. No chips or full hands are played out.
 
 After answering, the bot displays the optimal action(s), every legal action's
 EV as a percentage of the original wager, and the EV loss in percentage points.
@@ -100,13 +98,11 @@ labels. It keeps the session's correct/answered counts, accuracy, and average EV
 loss in saved state, without printing cumulative statistics on each question.
 Next question advances only after an answer.
 
-Each new unanswered question is delivered as an image followed by its full text
-and action buttons. Feedback updates the text controls, keeping the card image
-above it. Next question creates a fresh image/control pair. This avoids photo
-caption limits without truncating rules or EV feedback. Images are rendered off
-the async event loop; no images or Telegram objects are stored in user JSON or
-the estimation database. Resume recreates an unanswered question's image from
-its saved public values. Feedback can also be resumed as a complete text screen.
+Questions and feedback use text messages with separate dealer and hand blocks.
+Feedback and the next question update the current message when possible. Long
+messages are split at Telegram's text limit, with controls on the final part.
+Telegram modes generate no images and do not require Pillow. Resume restores the
+saved question or feedback without revealing an answer before it is submitted.
 
 The current question, revealed feedback, score, generator position and rules
 snapshot are saved in the user's JSON document. Returning to the menu or
@@ -126,8 +122,10 @@ $10, and replenishment is $200; these developer parameters are not player settin
 Deal rounds with one to three base hands. Change the count between rounds; each
 base hand has its own maximum split allowance. Both new hands receive one card
 immediately after a split. Buttons offer only legal actions, including early
-surrender decisions when enabled. The active hand is highlighted in the image.
-Text scores show soft totals as `7/17`. A single visible dealer card has no score.
+surrender decisions when enabled. Emoji bullets identify each hand and mark the
+active hand; wagers appear on separate lines. Results distinguish wins, losses,
+and pushes, and the bankroll is clearly labeled. Text scores show soft totals as
+`7/17`. A single visible dealer card has no score.
 
 The round-opening header includes the number of cards before the cut point.
 The random 10-20% reserve is excluded; reaching the cut point finishes the round
@@ -169,8 +167,12 @@ Schema version 3 uses explicit enum strings, arrays, exact payout fractions,
 and decimal strings for game money. Version-1 settings and version-2 practice
 documents are read without resetting them; the next accepted update writes
 version 3 with optional practice and game snapshots. Private shoe/dealer data
-stays in user JSON and is never included in public game images or action buttons.
-SQLite continues to store only cached estimations.
+stays in user JSON and is never included in public game messages or action buttons.
+SQLite continues to store only cached estimations. Game snapshots also retain
+card draw indices and a private face-assignment seed, so displayed ranks follow
+the same cards through splits and restarts. Face assignment uses a separate
+permutation from the game's numeric RNG. Earlier game snapshots are migrated
+on load without changing the shoe, bankroll, or RNG state.
 
 Telegram practice uses the asynchronous SQLite estimation cache; existing
 theory/CLI calculations continue using their current in-memory caches. Other
@@ -192,19 +194,18 @@ python -m blackjack_trainer render-cards --player 8,3 --player 8,10 --dealer '6,
 ```
 
 Repeat `--player` for additional hands (up to 12). Use `A` or `11` for an ace and
-`?` for a face-down card; other values are 2-10. The shared card model does not
-retain suits or distinguish J/Q/K, so the artwork faithfully displays values
-rather than inventing physical card identities. A practice image has exactly
-one dealer upcard and never shows a dealer total. Hidden cards also suppress
-totals. Soft player totals retain the `7/17` notation.
+`?` for a face-down card; other values are 2-10. This standalone preview shows
+numeric card values. It suppresses a dealer total for a single upcard or a hidden
+card. Soft player totals retain the `7/17` notation.
 
 The renderer draws cream card faces on a green table and uses Pillow's bundled
 font, requiring no external card-image set or OS-specific font files. It produces
 1080-pixel-wide PNGs with adaptive layouts, fitted long labels, and bounded font
 and card-face caches. `CardRow`, `CardTable`, and `render_card_table` live in
 `presentation/card_png.py` independently of game logic and Telegram. The
-`telegram` installation extra includes Pillow; `rendering` installs only image
-support. Ordinary text CLI use still requires no optional dependencies.
+`rendering` installation extra supplies Pillow for this standalone command.
+The Telegram extra supplies aiogram, and the bot sends text only. Ordinary text
+CLI use still requires no optional dependencies.
 
 ## Run in Linux / WSL
 

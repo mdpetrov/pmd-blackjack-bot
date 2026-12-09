@@ -6,17 +6,18 @@ from dataclasses import replace
 from blackjack_trainer.cards import RANKS
 from blackjack_trainer.rules import DEFAULT_RULES, DealerProcedure
 from blackjack_trainer.theory.probabilities import (
-    DRAW_PROBABILITIES, DealerProbabilities,
-    dealer_blackjack_probability, dealer_probabilities,
+    DRAW_PROBABILITIES,
+    DealerProbabilities,
+    dealer_blackjack_probability,
+    dealer_probabilities,
 )
 
 
 class DealerProbabilityTests(unittest.TestCase):
     def test_draw_weights(self) -> None:
         self.assertAlmostEqual(sum(DRAW_PROBABILITIES), 1)
-        for rank, probability in zip(RANKS, DRAW_PROBABILITIES):
+        for rank, probability in zip(RANKS, DRAW_PROBABILITIES, strict=False):
             self.assertEqual(probability, 4 / 13 if rank == 10 else 1 / 13)
-
 
     def test_dealer_mass_and_blackjack_for_all_upcards(self) -> None:
         for procedure in DealerProcedure:
@@ -33,20 +34,15 @@ class DealerProbabilityTests(unittest.TestCase):
                         self.assertAlmostEqual(result.blackjack, expected)
                         self.assertEqual(dealer_blackjack_probability((upcard,), rules), expected)
 
-
     def test_natural_ordinary_21_and_soft_17(self) -> None:
-        self.assertEqual(dealer_probabilities((11, 10)),
-                         DealerProbabilities(blackjack=1))
-        self.assertEqual(dealer_probabilities((11, 5, 5)),
-                         DealerProbabilities(total_21=1))
-        self.assertEqual(dealer_probabilities((10, 10, 2)),
-                         DealerProbabilities(bust=1))
+        self.assertEqual(dealer_probabilities((11, 10)), DealerProbabilities(blackjack=1))
+        self.assertEqual(dealer_probabilities((11, 5, 5)), DealerProbabilities(total_21=1))
+        self.assertEqual(dealer_probabilities((10, 10, 2)), DealerProbabilities(bust=1))
         self.assertEqual(dealer_probabilities((11, 6)).total_17, 1)
         h17 = replace(DEFAULT_RULES, dealer_hit_soft_17=True)
         self.assertLess(dealer_probabilities((11, 6), h17).total_17, 1)
         for card in (7, 8, 9):
             self.assertEqual(dealer_probabilities((11, card), h17)[11 + card - 17], 1)
-
 
     def test_rule_derived_peek_matches_bayes(self) -> None:
         no_peek = replace(DEFAULT_RULES, dealer_procedure=DealerProcedure.HOLE_CARD_NO_PEEK)
@@ -55,9 +51,8 @@ class DealerProbabilityTests(unittest.TestCase):
             after = dealer_probabilities((upcard,))
             self.assertEqual(after.blackjack, 0)
             self.assertAlmostEqual(sum(after), 1)
-            for actual, prior in zip(after[:-1], before[:-1]):
+            for actual, prior in zip(after[:-1], before[:-1], strict=False):
                 self.assertAlmostEqual(actual, prior / (1 - before.blackjack))
-
 
     def test_probability_validation(self) -> None:
         for dealer, rules, error in (
@@ -71,7 +66,6 @@ class DealerProbabilityTests(unittest.TestCase):
                     function(dealer, rules)
         with self.assertRaises(TypeError):
             dealer_probabilities((11,), peeked_no_blackjack=True)
-
 
 
 if __name__ == "__main__":

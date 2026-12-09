@@ -13,7 +13,6 @@ from shutil import get_terminal_size
 from blackjack_trainer.practice.settings_cli import select_rules
 from blackjack_trainer.presentation.terminal_tables import render_tables
 from blackjack_trainer.rules import DEFAULT_RULES
-
 from blackjack_trainer.theory.tables import EVTable, TableKind, estimate_table
 
 
@@ -73,9 +72,12 @@ def _read_setting(prompt: str) -> str:
 
 
 def _use_color(mode: str) -> bool:
-    return mode == "always" or (mode == "auto" and sys.stdout.isatty()
-                                and os.environ.get("TERM") != "dumb"
-                                and "NO_COLOR" not in os.environ)
+    return mode == "always" or (
+        mode == "auto"
+        and sys.stdout.isatty()
+        and os.environ.get("TERM") != "dumb"
+        and "NO_COLOR" not in os.environ
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -84,22 +86,51 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="blackjack_trainer tables",
         description="Select blackjack rules and show infinite-deck EV tables.",
     )
-    parser.add_argument("--kind", choices=["all", *(kind.value for kind in TableKind)], default="all",
-                        help="table to estimate (default: all)")
-    parser.add_argument("--ev-tolerance", type=_nonnegative_float, default=1e-9,
-                        help="absolute EV tolerance for optimal-action ties (default: 1e-9)")
-    parser.add_argument("--defaults", action="store_true", help="skip settings selection and use DEFAULT_RULES")
-    parser.add_argument("--format", choices=("text", "json"), default="text",
-                        help="terminal table or structured JSON (default: text)")
-    parser.add_argument("--color", choices=("auto", "always", "never"), default="auto",
-                        help="action colors for text output (default: auto)")
-    parser.add_argument("--width", type=_positive_int,
-                        help="text layout width (default: detected terminal width)")
+    parser.add_argument(
+        "--kind",
+        choices=["all", *(kind.value for kind in TableKind)],
+        default="all",
+        help="table to estimate (default: all)",
+    )
+    parser.add_argument(
+        "--ev-tolerance",
+        type=_nonnegative_float,
+        default=1e-9,
+        help="absolute EV tolerance for optimal-action ties (default: 1e-9)",
+    )
+    parser.add_argument(
+        "--defaults",
+        action="store_true",
+        help="skip settings selection and use DEFAULT_RULES",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="terminal table or structured JSON (default: text)",
+    )
+    parser.add_argument(
+        "--color",
+        choices=("auto", "always", "never"),
+        default="auto",
+        help="action colors for text output (default: auto)",
+    )
+    parser.add_argument(
+        "--width",
+        type=_positive_int,
+        help="text layout width (default: detected terminal width)",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
-    rules = DEFAULT_RULES if args.defaults else select_rules(
-        read=_read_setting, write=lambda text: print(text, file=sys.stderr),
-        title="Table settings (this estimation)", start_label="estimate tables",
-        cancel_message="Table estimation cancelled.",
+    rules = (
+        DEFAULT_RULES
+        if args.defaults
+        else select_rules(
+            read=_read_setting,
+            write=lambda text: print(text, file=sys.stderr),
+            title="Table settings (this estimation)",
+            start_label="estimate tables",
+            cancel_message="Table estimation cancelled.",
+        )
     )
     if rules is None:
         return 0
@@ -116,8 +147,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         }
         output = json.dumps(payload, indent=2, default=_json_default, allow_nan=False)
     else:
-        output = render_tables(tables, width=args.width or get_terminal_size((120, 24)).columns,
-                               color=_use_color(args.color))
+        output = render_tables(
+            tables,
+            width=args.width or get_terminal_size((120, 24)).columns,
+            color=_use_color(args.color),
+        )
     try:
         sys.stdout.write(output + "\n")
     except BrokenPipeError:

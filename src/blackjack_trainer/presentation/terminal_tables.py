@@ -9,17 +9,24 @@ from blackjack_trainer.settings import RULE_OPTIONS, format_rule_value
 from blackjack_trainer.theory.strategy import Action
 from blackjack_trainer.theory.tables import EVCell, EVTable, RowKey, TableKind
 
-
 _ACTION_LABELS: Final[dict[Action, str]] = {
-    "stand": "S", "hit": "H", "double": "D", "split": "P", "surrender": "R",
+    "stand": "S",
+    "hit": "H",
+    "double": "D",
+    "split": "P",
+    "surrender": "R",
 }
 _ACTION_COLORS: Final[dict[Action, str]] = {
-    "stand": "\033[30;42m", "hit": "\033[97;44m", "double": "\033[30;43m",
-    "split": "\033[97;45m", "surrender": "\033[97;41m",
+    "stand": "\033[30;42m",
+    "hit": "\033[97;44m",
+    "double": "\033[30;43m",
+    "split": "\033[97;45m",
+    "surrender": "\033[97;41m",
 }
 _TITLES: Final[dict[TableKind, str]] = {
     TableKind.HARD: "HARD TOTALS (splitting excluded)",
-    TableKind.SOFT: "SOFT HANDS", TableKind.PAIRS: "PAIRS",
+    TableKind.SOFT: "SOFT HANDS",
+    TableKind.PAIRS: "PAIRS",
 }
 
 
@@ -47,13 +54,23 @@ def _render_panels(table: EVTable, width: int, color: bool) -> str:
     columns_per_panel = ceil(len(table.dealer_upcards) / panel_count)
     panels: list[str] = [_TITLES[table.kind]]
     for offset in range(0, len(table.dealer_upcards), columns_per_panel):
-        upcards = table.dealer_upcards[offset:offset + columns_per_panel]
+        upcards = table.dealer_upcards[offset : offset + columns_per_panel]
         border = "+-" + "-+-".join(["-" * row_width, *(["-" * cell_width] * len(upcards))]) + "-+"
         headings = [("A" if card == 11 else str(card)).center(cell_width) for card in upcards]
-        lines = [border, "| " + " | ".join(["Hand".ljust(row_width), *headings]) + " |", border]
+        lines = [
+            border,
+            "| " + " | ".join(["Hand".ljust(row_width), *headings]) + " |",
+            border,
+        ]
         for row in table.rows:
-            labels = [_paint(_cell_label(row.get_cell(card)).rjust(cell_width),
-                             row.get_cell(card).best_action, color) for card in upcards]
+            labels = [
+                _paint(
+                    _cell_label(row.get_cell(card)).rjust(cell_width),
+                    row.get_cell(card).best_action,
+                    color,
+                )
+                for card in upcards
+            ]
             lines.append("| " + " | ".join([_row_label(row.key).ljust(row_width), *labels]) + " |")
         lines.append(border)
         panels.append("\n".join(lines))
@@ -78,15 +95,24 @@ def render_tables(tables: Sequence[EVTable], *, width: int = 120, color: bool = 
         raise ValueError("Rendered tables must use the same rules")
     lines = ["BLACKJACK EV TABLES - infinite deck", "Rules:"]
     for option in RULE_OPTIONS:
-        lines.extend(wrap(f"  {option.label}: {format_rule_value(rules, option)}",
-                          width=max(width, 24), subsequent_indent="    "))
-    lines.extend([
-        "EV = net return per original wager, not win probability.",
-        "Peek ace/ten: after a negative check; early surrender: before the check.",
-        " | ".join(_paint(f"{label} {action.title()}", action, color)
-                   for action, label in _ACTION_LABELS.items()),
-        "Ties show all actions; color follows the highest-EV action.",
-    ])
+        lines.extend(
+            wrap(
+                f"  {option.label}: {format_rule_value(rules, option)}",
+                width=max(width, 24),
+                subsequent_indent="    ",
+            )
+        )
+    lines.extend(
+        [
+            "EV = net return per original wager, not win probability.",
+            "Peek ace/ten: after a negative check; early surrender: before the check.",
+            " | ".join(
+                _paint(f"{label} {action.title()}", action, color)
+                for action, label in _ACTION_LABELS.items()
+            ),
+            "Ties show all actions; color follows the highest-EV action.",
+        ]
+    )
     lines.extend("\n" + _render_panels(table, width, color) for table in tables)
     return "\n".join(lines)
 

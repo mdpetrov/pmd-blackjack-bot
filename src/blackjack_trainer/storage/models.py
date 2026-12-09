@@ -5,18 +5,49 @@ from fractions import Fraction
 from typing import Literal
 
 from blackjack_trainer.game.state import GameSnapshot, game_from_json, game_to_json
-
 from blackjack_trainer.practice.generator import GenerationMode, GeneratorSnapshot
-from blackjack_trainer.practice.models import Exercise, Feedback, HandCategory, SessionStats, Situation
+from blackjack_trainer.practice.models import (
+    Exercise,
+    Feedback,
+    HandCategory,
+    SessionStats,
+    Situation,
+)
 from blackjack_trainer.practice.state import PracticeSnapshot
-from blackjack_trainer.rules import DEFAULT_RULES, DealerBlackjackLoss, DealerProcedure, RuleSet, SurrenderRule
+from blackjack_trainer.rules import (
+    DEFAULT_RULES,
+    DealerBlackjackLoss,
+    DealerProcedure,
+    RuleSet,
+    SurrenderRule,
+)
 from blackjack_trainer.settings import GAME_RULE_OPTIONS
 
 type JSONValue = None | bool | int | float | str | list[JSONValue] | dict[str, JSONValue]
-type ScreenName = Literal["menu", "settings", "edit", "help", "practice", "practice_setup", "game", "game_setup", "tables"]
+type ScreenName = Literal[
+    "menu",
+    "settings",
+    "edit",
+    "help",
+    "practice",
+    "practice_setup",
+    "game",
+    "game_setup",
+    "tables",
+]
 USER_SCHEMA_VERSION = 3
 BOT_DEFAULT_RULES = replace(DEFAULT_RULES, insurance_allowed=False, even_money_allowed=False)
-_SCREENS = {"menu", "settings", "edit", "help", "practice", "practice_setup", "game", "game_setup", "tables"}
+_SCREENS = {
+    "menu",
+    "settings",
+    "edit",
+    "help",
+    "practice",
+    "practice_setup",
+    "game",
+    "game_setup",
+    "tables",
+}
 
 
 def validate_user_id(user_id: int) -> None:
@@ -49,8 +80,10 @@ class NavigationState:
             raise ValueError("Unknown screen")
         if type(self.page) is not int or not 0 <= self.page <= (len(GAME_RULE_OPTIONS) - 1) // 6:
             raise ValueError("Invalid settings page")
-        if self.editing is not None and (not isinstance(self.editing, str)
-                or self.editing not in {option.field for option in GAME_RULE_OPTIONS}):
+        if self.editing is not None and (
+            not isinstance(self.editing, str)
+            or self.editing not in {option.field for option in GAME_RULE_OPTIONS}
+        ):
             raise ValueError("Unknown pending setting")
         if (self.screen == "edit") != (self.editing is not None):
             raise ValueError("The edit screen requires exactly one pending setting")
@@ -69,7 +102,9 @@ class UserDocument:
         validate_user_id(self.user_id)
         if type(self.revision) is not int or self.revision < 0:
             raise ValueError("Invalid user document revision")
-        if not isinstance(self.settings, UserSettings) or not isinstance(self.state, NavigationState):
+        if not isinstance(self.settings, UserSettings) or not isinstance(
+            self.state, NavigationState
+        ):
             raise TypeError("Invalid user settings or navigation state")
         if self.practice is not None and not isinstance(self.practice, PracticeSnapshot):
             raise TypeError("Invalid practice snapshot")
@@ -83,7 +118,10 @@ def rules_to_json(rules: RuleSet) -> dict[str, JSONValue]:
     for field in fields(rules):
         value = getattr(rules, field.name)
         if isinstance(value, Fraction):
-            result[field.name] = {"numerator": value.numerator, "denominator": value.denominator}
+            result[field.name] = {
+                "numerator": value.numerator,
+                "denominator": value.denominator,
+            }
         elif isinstance(value, tuple):
             result[field.name] = list(value)
         elif isinstance(value, (DealerProcedure, DealerBlackjackLoss, SurrenderRule)):
@@ -99,12 +137,18 @@ def rules_from_json(data: object) -> RuleSet:
     values = dict(data)
     for name in ("blackjack_payout", "insurance_payout"):
         ratio = values[name]
-        if (not isinstance(ratio, dict) or set(ratio) != {"numerator", "denominator"}
-                or any(type(ratio[key]) is not int for key in ratio)):
+        if (
+            not isinstance(ratio, dict)
+            or set(ratio) != {"numerator", "denominator"}
+            or any(type(ratio[key]) is not int for key in ratio)
+        ):
             raise ValueError("Invalid payout ratio")
         values[name] = Fraction(ratio["numerator"], ratio["denominator"])
-    for name, enum in (("dealer_procedure", DealerProcedure),
-                       ("dealer_blackjack_loss", DealerBlackjackLoss), ("surrender", SurrenderRule)):
+    for name, enum in (
+        ("dealer_procedure", DealerProcedure),
+        ("dealer_blackjack_loss", DealerBlackjackLoss),
+        ("surrender", SurrenderRule),
+    ):
         values[name] = enum(values[name])
     if not isinstance(values["double_totals"], list):
         raise ValueError("Invalid doubling totals")
@@ -114,9 +158,18 @@ def rules_from_json(data: object) -> RuleSet:
 
 def user_to_json(document: UserDocument) -> dict[str, JSONValue]:
     return {
-        "schema_version": USER_SCHEMA_VERSION, "user_id": document.user_id, "revision": document.revision,
-        "settings": {"rules": rules_to_json(document.settings.rules), "language": document.settings.language},
-        "state": {"screen": document.state.screen, "page": document.state.page, "editing": document.state.editing},
+        "schema_version": USER_SCHEMA_VERSION,
+        "user_id": document.user_id,
+        "revision": document.revision,
+        "settings": {
+            "rules": rules_to_json(document.settings.rules),
+            "language": document.settings.language,
+        },
+        "state": {
+            "screen": document.state.screen,
+            "page": document.state.page,
+            "editing": document.state.editing,
+        },
         "practice": practice_to_json(document.practice),
         "game": game_to_json(document.game),
     }
@@ -142,9 +195,14 @@ def user_from_json(data: object, *, expected_user_id: int) -> UserDocument:
         raise ValueError("Invalid settings fields")
     if not isinstance(state, dict) or set(state) != {"screen", "page", "editing"}:
         raise ValueError("Invalid navigation fields")
-    return UserDocument(data["user_id"], data["revision"],
-                        UserSettings(rules_from_json(settings["rules"]), settings["language"]),
-                        NavigationState(**state), practice_from_json(data.get("practice")), game_from_json(data.get("game")))
+    return UserDocument(
+        data["user_id"],
+        data["revision"],
+        UserSettings(rules_from_json(settings["rules"]), settings["language"]),
+        NavigationState(**state),
+        practice_from_json(data.get("practice")),
+        game_from_json(data.get("game")),
+    )
 
 
 def practice_to_json(snapshot: PracticeSnapshot | None) -> JSONValue:
@@ -155,23 +213,40 @@ def practice_to_json(snapshot: PracticeSnapshot | None) -> JSONValue:
     exercise = snapshot.exercise
     feedback = snapshot.feedback
     return {
-        "session_id": snapshot.session_id, "rules": rules_to_json(snapshot.rules),
-        "generator": {"mode": generator.mode.value,
-                      "random_state": [generator.random_state[0], list(generator.random_state[1]),
-                                       generator.random_state[2]],
-                      "categories": [category.value for category in generator.categories]},
-        "exercise": {"exercise_id": exercise.exercise_id,
-                     "player_hand": list(exercise.situation.player_hand),
-                     "dealer_upcard": exercise.situation.dealer_upcard,
-                     "legal_actions": list(exercise.legal_actions)},
-        "feedback": None if feedback is None else {
-            "exercise_id": feedback.exercise_id, "selected_action": feedback.selected_action,
-            "best_actions": list(feedback.best_actions), "is_correct": feedback.is_correct,
-            "selected_ev": feedback.selected_ev, "best_ev": feedback.best_ev, "ev_loss": feedback.ev_loss,
+        "session_id": snapshot.session_id,
+        "rules": rules_to_json(snapshot.rules),
+        "generator": {
+            "mode": generator.mode.value,
+            "random_state": [
+                generator.random_state[0],
+                list(generator.random_state[1]),
+                generator.random_state[2],
+            ],
+            "categories": [category.value for category in generator.categories],
+        },
+        "exercise": {
+            "exercise_id": exercise.exercise_id,
+            "player_hand": list(exercise.situation.player_hand),
+            "dealer_upcard": exercise.situation.dealer_upcard,
+            "legal_actions": list(exercise.legal_actions),
+        },
+        "feedback": None
+        if feedback is None
+        else {
+            "exercise_id": feedback.exercise_id,
+            "selected_action": feedback.selected_action,
+            "best_actions": list(feedback.best_actions),
+            "is_correct": feedback.is_correct,
+            "selected_ev": feedback.selected_ev,
+            "best_ev": feedback.best_ev,
+            "ev_loss": feedback.ev_loss,
             "action_evs": [[action, value] for action, value in feedback.action_evs],
         },
-        "stats": {"answered": snapshot.stats.answered, "correct": snapshot.stats.correct,
-                  "total_ev_loss": snapshot.stats.total_ev_loss},
+        "stats": {
+            "answered": snapshot.stats.answered,
+            "correct": snapshot.stats.correct,
+            "total_ev_loss": snapshot.stats.total_ev_loss,
+        },
     }
 
 
@@ -190,26 +265,63 @@ def _array(data: object) -> list[object]:
 def practice_from_json(data: object) -> PracticeSnapshot | None:
     if data is None:
         return None
-    value = _object_fields(data, {"session_id", "rules", "generator", "exercise", "feedback", "stats"})
+    value = _object_fields(
+        data, {"session_id", "rules", "generator", "exercise", "feedback", "stats"}
+    )
     rules = rules_from_json(value["rules"])
     generator = _object_fields(value["generator"], {"mode", "random_state", "categories"})
     random_state = _array(generator["random_state"])
     if len(random_state) != 3:
         raise ValueError("Invalid saved random state")
     saved_generator = GeneratorSnapshot(
-        GenerationMode(generator["mode"]), (random_state[0], tuple(_array(random_state[1])), random_state[2]),
-        tuple(HandCategory(category) for category in _array(generator["categories"])))
-    saved_exercise = _object_fields(value["exercise"],
-                                     {"exercise_id", "player_hand", "dealer_upcard", "legal_actions"})
-    exercise = Exercise(saved_exercise["exercise_id"],
-                        Situation(tuple(_array(saved_exercise["player_hand"])), saved_exercise["dealer_upcard"]),
-                        rules, tuple(_array(saved_exercise["legal_actions"])))
+        GenerationMode(generator["mode"]),
+        (random_state[0], tuple(_array(random_state[1])), random_state[2]),
+        tuple(HandCategory(category) for category in _array(generator["categories"])),
+    )
+    saved_exercise = _object_fields(
+        value["exercise"],
+        {"exercise_id", "player_hand", "dealer_upcard", "legal_actions"},
+    )
+    exercise = Exercise(
+        saved_exercise["exercise_id"],
+        Situation(
+            tuple(_array(saved_exercise["player_hand"])),
+            saved_exercise["dealer_upcard"],
+        ),
+        rules,
+        tuple(_array(saved_exercise["legal_actions"])),
+    )
     feedback = None
     if value["feedback"] is not None:
-        saved = _object_fields(value["feedback"], {"exercise_id", "selected_action", "best_actions", "is_correct",
-                                                   "selected_ev", "best_ev", "ev_loss", "action_evs"})
-        feedback = Feedback(saved["exercise_id"], saved["selected_action"], tuple(_array(saved["best_actions"])),
-                            saved["is_correct"], saved["selected_ev"], saved["best_ev"], saved["ev_loss"],
-                            tuple(tuple(_array(pair)) for pair in _array(saved["action_evs"])))
+        saved = _object_fields(
+            value["feedback"],
+            {
+                "exercise_id",
+                "selected_action",
+                "best_actions",
+                "is_correct",
+                "selected_ev",
+                "best_ev",
+                "ev_loss",
+                "action_evs",
+            },
+        )
+        feedback = Feedback(
+            saved["exercise_id"],
+            saved["selected_action"],
+            tuple(_array(saved["best_actions"])),
+            saved["is_correct"],
+            saved["selected_ev"],
+            saved["best_ev"],
+            saved["ev_loss"],
+            tuple(tuple(_array(pair)) for pair in _array(saved["action_evs"])),
+        )
     stats = _object_fields(value["stats"], {"answered", "correct", "total_ev_loss"})
-    return PracticeSnapshot(value["session_id"], rules, saved_generator, exercise, feedback, SessionStats(**stats))
+    return PracticeSnapshot(
+        value["session_id"],
+        rules,
+        saved_generator,
+        exercise,
+        feedback,
+        SessionStats(**stats),
+    )

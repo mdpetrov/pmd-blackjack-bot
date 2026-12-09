@@ -7,7 +7,14 @@ from threading import RLock
 from typing import Protocol
 
 from blackjack_trainer.game.engine import GameEngine
-from blackjack_trainer.game.models import GAME_DEFAULT_RULES, GameAction, GameEconomy, GameView, Transaction
+from blackjack_trainer.game.models import (
+    GAME_DEFAULT_ECONOMY,
+    GAME_DEFAULT_RULES,
+    GameAction,
+    GameEconomy,
+    GameView,
+    Transaction,
+)
 from blackjack_trainer.game.shoe import FiniteShoe
 from blackjack_trainer.rules import RuleSet
 
@@ -54,8 +61,13 @@ class GameService:
         self._locks: dict[str, RLock] = {}
 
     def start_session(
-        self, rules: RuleSet = GAME_DEFAULT_RULES, *, economy: GameEconomy = GameEconomy(),
-        rng: Random | None = None, shoe: FiniteShoe | None = None, base_hands: int = 1,
+        self,
+        rules: RuleSet = GAME_DEFAULT_RULES,
+        *,
+        economy: GameEconomy = GAME_DEFAULT_ECONOMY,
+        rng: Random | None = None,
+        shoe: FiniteShoe | None = None,
+        base_hands: int = 1,
     ) -> GameView:
         game = GameEngine(rules, economy, rng=rng, shoe=shoe, base_hands=base_hands)
         with self._guard:
@@ -85,7 +97,9 @@ class GameService:
             self._store.save(game)
             return game.view()
 
-    def set_base_hands(self, session_id: str, base_hands: int, *, expected_version: int) -> GameView:
+    def set_base_hands(
+        self, session_id: str, base_hands: int, *, expected_version: int
+    ) -> GameView:
         """Select 1–3 betting positions between rounds, with stale-request checks."""
         with self._session(session_id) as game:
             if expected_version != game.version:
@@ -95,7 +109,11 @@ class GameService:
             return game.view()
 
     def submit_action(
-        self, session_id: str, round_id: str, expected_version: int, action: GameAction,
+        self,
+        session_id: str,
+        round_id: str,
+        expected_version: int,
+        action: GameAction,
     ) -> GameView:
         with self._session(session_id) as game:
             if round_id != game.round_id or expected_version != game.version:

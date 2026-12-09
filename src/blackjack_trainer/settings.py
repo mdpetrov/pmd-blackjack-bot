@@ -5,8 +5,12 @@ from enum import StrEnum
 from fractions import Fraction
 from typing import Literal
 
-from blackjack_trainer.rules import DealerBlackjackLoss, DealerProcedure, RuleSet, SurrenderRule
-
+from blackjack_trainer.rules import (
+    DealerBlackjackLoss,
+    DealerProcedure,
+    RuleSet,
+    SurrenderRule,
+)
 
 type SettingKind = Literal["boolean", "integer", "ratio", "totals", "choice"]
 type RuleValue = bool | int | Fraction | tuple[int, ...] | StrEnum
@@ -26,19 +30,50 @@ class RuleOption:
 RULE_OPTIONS: tuple[RuleOption, ...] = (
     RuleOption("dealer_hit_soft_17", "Dealer hits soft 17", "boolean", "yes/no"),
     RuleOption("dealer_procedure", "Dealer procedure", "choice", "", tuple(DealerProcedure)),
-    RuleOption("dealer_blackjack_loss", "Losses to dealer blackjack", "choice", "", tuple(DealerBlackjackLoss)),
-    RuleOption("blackjack_payout", "Blackjack payout", "ratio", "3:2, 6:5, or another positive ratio"),
-    RuleOption("double_totals", "Allowed doubling totals", "totals", "any, none, or totals such as 9,10,11"),
+    RuleOption(
+        "dealer_blackjack_loss",
+        "Losses to dealer blackjack",
+        "choice",
+        "",
+        tuple(DealerBlackjackLoss),
+    ),
+    RuleOption(
+        "blackjack_payout",
+        "Blackjack payout",
+        "ratio",
+        "3:2, 6:5, or another positive ratio",
+    ),
+    RuleOption(
+        "double_totals",
+        "Allowed doubling totals",
+        "totals",
+        "any, none, or totals such as 9,10,11",
+    ),
     RuleOption("double_soft_hands", "Double soft hands", "boolean", "yes/no"),
     RuleOption("double_after_split", "Double after split", "boolean", "yes/no"),
-    RuleOption("max_split_hands", "Maximum split hands", "integer", "maximum per base hand; 1 disables splitting"),
+    RuleOption(
+        "max_split_hands",
+        "Maximum split hands",
+        "integer",
+        "maximum per base hand; 1 disables splitting",
+    ),
     RuleOption("resplit_pairs", "Resplit pairs", "boolean", "yes/no"),
     RuleOption("resplit_aces", "Resplit aces", "boolean", "yes/no"),
     RuleOption("hit_split_aces", "Hit split aces", "boolean", "yes/no"),
     RuleOption("blackjack_after_split", "Blackjack treatment after split", "boolean", "yes/no"),
     RuleOption("surrender", "Surrender", "choice", "", tuple(SurrenderRule)),
-    RuleOption("early_surrender_against_ace", "Early surrender against ace", "boolean", "yes/no"),
-    RuleOption("early_surrender_against_ten", "Early surrender against ten", "boolean", "yes/no"),
+    RuleOption(
+        "early_surrender_against_ace",
+        "Early surrender against ace",
+        "boolean",
+        "yes/no",
+    ),
+    RuleOption(
+        "early_surrender_against_ten",
+        "Early surrender against ten",
+        "boolean",
+        "yes/no",
+    ),
 )
 
 
@@ -100,7 +135,11 @@ def _parse_value(option: RuleOption, text: str) -> RuleValue:
 
 
 def update_rule(
-    rules: RuleSet, field: str, text: str, *, options: tuple[RuleOption, ...] = RULE_OPTIONS,
+    rules: RuleSet,
+    field: str,
+    text: str,
+    *,
+    options: tuple[RuleOption, ...] = RULE_OPTIONS,
 ) -> RuleSet:
     """Return validated rules after one edit, leaving the original immutable.
 

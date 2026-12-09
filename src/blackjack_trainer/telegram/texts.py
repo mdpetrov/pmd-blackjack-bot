@@ -9,7 +9,10 @@ class TextCatalog:
         if language != "en":
             raise ValueError("Only English is available")
         self._texts: dict[str, str] = json.loads(
-            files("blackjack_trainer.telegram").joinpath("locales", f"{language}.json").read_text(encoding="utf-8"))
+            files("blackjack_trainer.telegram")
+            .joinpath("locales", f"{language}.json")
+            .read_text(encoding="utf-8")
+        )
 
     def text(self, key: str, *, fallback: str | None = None, **values: object) -> str:
         text = self._texts.get(key, fallback)

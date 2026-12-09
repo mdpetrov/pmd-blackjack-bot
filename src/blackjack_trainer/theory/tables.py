@@ -15,10 +15,9 @@ from enum import StrEnum
 from functools import lru_cache
 from math import isclose, isfinite
 
-from blackjack_trainer.cards import CardValue, RANKS
+from blackjack_trainer.cards import RANKS, CardValue
 from blackjack_trainer.rules import DEFAULT_RULES, RuleSet
 from blackjack_trainer.theory.strategy import Action, optimal_action
-
 
 type RowKey = int | tuple[CardValue, CardValue]
 
@@ -111,7 +110,10 @@ class EVTables:
 
 
 def estimate_table(
-    kind: TableKind, rules: RuleSet = DEFAULT_RULES, *, ev_tolerance: float = 1e-9,
+    kind: TableKind,
+    rules: RuleSet = DEFAULT_RULES,
+    *,
+    ev_tolerance: float = 1e-9,
 ) -> EVTable:
     """Estimate one infinite-deck table without rendering.
 
@@ -145,13 +147,23 @@ def estimate_tables(rules: RuleSet = DEFAULT_RULES, *, ev_tolerance: float = 1e-
     )
 
 
-def _player_rows(kind: TableKind) -> tuple[tuple[RowKey, tuple[CardValue, CardValue]], ...]:
+def _player_rows(
+    kind: TableKind,
+) -> tuple[tuple[RowKey, tuple[CardValue, CardValue]], ...]:
     """Create ordered row keys and valid initial two-card representatives."""
     if kind is TableKind.HARD:
-        return tuple((total, next(
-            (first, second) for first in RANKS for second in RANKS
-            if first != 11 and second != 11 and first + second == total
-        )) for total in range(4, 21))
+        return tuple(
+            (
+                total,
+                next(
+                    (first, second)
+                    for first in RANKS
+                    for second in RANKS
+                    if first != 11 and second != 11 and first + second == total
+                ),
+            )
+            for total in range(4, 21)
+        )
     if kind is TableKind.SOFT:
         return tuple(((11, card), (11, card)) for card in RANKS if card not in (10, 11))
     if kind is TableKind.PAIRS:
@@ -168,8 +180,11 @@ def _estimate_table(kind: TableKind, rules: RuleSet, tolerance: float) -> EVTabl
         cells: list[EVCell] = []
         for dealer_upcard in RANKS:
             result = optimal_action(player_hand, (dealer_upcard,), evaluation_rules)
-            best_actions = tuple(action for action, ev in result.values
-                                 if isclose(ev, result.best_ev, rel_tol=0.0, abs_tol=tolerance))
+            best_actions = tuple(
+                action
+                for action, ev in result.values
+                if isclose(ev, result.best_ev, rel_tol=0.0, abs_tol=tolerance)
+            )
             cells.append(EVCell(dealer_upcard, result.values, best_actions))
         rows.append(EVRow(key, player_hand, tuple(cells)))
     return EVTable(kind, rules, RANKS, tuple(rows), tolerance)

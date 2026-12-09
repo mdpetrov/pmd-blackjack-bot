@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-telegram = ["aiogram>=3.20,<4", "Pillow>=11,<14"]
+telegram = ["aiogram>=3.20,<4"]
 rendering = ["Pillow>=11,<14"]
 
 [dependency-groups]
@@ -26,3 +26,11 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "blackjack_trainer.telegram" = ["locales/*.json"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501"]

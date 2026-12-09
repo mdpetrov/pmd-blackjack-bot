@@ -4,9 +4,9 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+from blackjack_trainer.game.cli import main as game_main
 from blackjack_trainer.practice.cli import main as practice_main
 from blackjack_trainer.theory.tables_cli import main as tables_main
-from blackjack_trainer.game.cli import main as game_main
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -20,9 +20,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return game_main(args[1:])
     if args and args[0] == "bot":
         from blackjack_trainer.telegram.cli import main as bot_main
+
         return bot_main(args[1:])
     if args and args[0] == "render-cards":
         from blackjack_trainer.presentation.cards_cli import main as render_main
+
         return render_main(args[1:])
     parser = argparse.ArgumentParser(
         prog="blackjack_trainer",
@@ -34,7 +36,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("tables", help="select rules and display EV tables or export JSON")
     commands.add_parser("game", help="play finite-shoe blackjack")
     commands.add_parser("bot", help="run the Telegram foundation (optional telegram dependencies)")
-    commands.add_parser("render-cards", help="save an offline PNG card preview (optional rendering dependencies)")
+    commands.add_parser(
+        "render-cards",
+        help="save an offline PNG card preview (optional rendering dependencies)",
+    )
     if args and args[0] in ("-h", "--help"):
         parser.print_help()
         return 0
